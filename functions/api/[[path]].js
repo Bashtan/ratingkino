@@ -1560,7 +1560,7 @@ async function _tmdbPopularFallback(env, need, excludeIds = []) {
 
 /* ─── Vibe Check handler ─────────────────────────────────────
  * Two entry points, one destination:
- *   • Photo  (multipart/form-data, field "image") → Cloudflare LLaVA vision
+ *   • Photo  (multipart/form-data, field "image") → Cloudflare's Moondream vision
  *     model reads the mood/colour/setting → a natural-language "vibe" string.
  *   • Music  (JSON {url}) → fetch the link's OpenGraph title/description
  *     (Spotify/YouTube expose the track/video name there) → a "vibe" string.
@@ -1596,19 +1596,28 @@ async function handleVibeCheck(request, env, cors, waitUntil) {
 
       let description = '';
       try {
-        const vResp = await env.AI.run('@cf/llava-hf/llava-1.5-7b-hf', {
-          image:  [...new Uint8Array(buf)],
-          prompt: 'Analyze the mood, colors, and setting of this image. Suggest 3 movie genres or specific cinematic themes that perfectly match this vibe. Be concise.',
-          max_tokens: 384,
+        // In pieces: String.fromCharCode can't take a whole photo's bytes as arguments.
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        const vResp = await env.AI.run('@cf/moondream/moondream3.1-9B-A2B', {
+          task: 'query',
+          image: `data:${/^image\/[\w.+-]+$/.test(file.type) ? file.type : 'image/jpeg'};base64,${btoa(bin)}`,
+          question: 'Describe this image in one plain sentence: what is in it, its colours and its mood. Then name three genres or themes with the same mood, without naming any film.',
+          reasoning: false,
+          max_tokens: 300,
+          stream: false,   // the docs call this the default, but without it the answer is streamed
         });
-        description = (vResp?.description || vResp?.response || '').toString().trim();
+        description = (vResp?.result?.answer || vResp?.answer || '').toString().trim();
       } catch (e) {
         console.error('[vibe-check:vision] failed:', e.message);
         return json({ error: 'Vision analysis failed' }, 502);
       }
       if (!description) return json({ error: 'Could not read the image vibe' }, 502);
 
-      vibeSource = description.replace(/\s+/g, ' ').slice(0, 140);
+      // Shown as "The AI saw: …": the first clause, cut between words.
+      vibeSource = description.replace(/\s+/g, ' ').split(/[.;:]\s/)[0].replace(/[.;:]$/, '');
+      if (vibeSource.length > 140) vibeSource = vibeSource.slice(0, 140).replace(/\s+\S*$/, '') + '…';
       vibeQuery  = `A film matching this mood, colour palette and atmosphere: ${description}`;
     } else {
       /* ── Music vibe: read the link's OpenGraph metadata ── */
