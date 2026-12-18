@@ -2,11 +2,13 @@
 
 ---
 
-## ⚡ Most Recent Session (2026-12-18) — The Redesign of Both Layouts (committed, not deployed)
+## ⚡ Most Recent Session (2026-12-18) — The Redesign of Both Layouts, Live
 
-On branch **`redesign`** (pushed to origin), merged with `main` up to `cc39b05`. **Not on `main` and not deployed.** It waits for the owner's go, which waits on Cloudflare Email Routing for support@findfilm.ai (no MX record yet). Until then `main` stays deployable for hotfixes: fix on `main`, deploy, then `git merge main` into `redesign`. To ship: `git checkout main && git merge --ff-only redesign && git push origin main`, then the deploy order below.
+On `main` (fast-forwarded from branch `redesign`) and live on https://findfilm.ai since 2026-12-18: Pages production `c01337ab` from `8b0b7b2` (`/build.json` = `20261218T090006Z-8b0b7b2`), worker `ratingkino-sync` version `827a751d` (12 schedules), D1 migration 0004 applied to `findfilm-users-preview` and then `findfilm-users`. Checked live: every page 200 (`/.dev.vars`, `/sync-worker.js`, `/docs/…` only get the home page as a fallback), `/api/mail/config` = `{"alerts":false,"digest":false}`, `/sync-now` without the key → 404, both layouts in en/uk/ar at 1440 and 390 with no console errors and no sideways scroll.
 
-**Deploy order matters:**
+**Still open after the deploy:** the worker secret `SYNC_KEY` (the owner sets it, step 4), and **findfilm.ai has no MX record**. The owner reported Email Routing live, but `dig MX findfilm.ai @dee.ns.cloudflare.com` answered nothing, so mail to support@ and hello@ isn't delivered. The owner chose to deploy anyway. Usually the last step in Email > Email Routing ("Add records and enable") is missing.
+
+**Deploy order (followed 2026-12-18; steps 4–5 are the owner's):**
 1. D1 migration `migrations/users/0004_mail.sql`: preview first, then production.
 2. Pages: `./deploy.sh --branch main`.
 3. Worker: `npx wrangler deploy --config sync-worker.toml --env=""` (must list 12 schedules). This also fixes the nightly trailer reactions, which are failing live (0 made, 40 failed).
@@ -3766,7 +3768,9 @@ The site is fully installable as a PWA on all platforms.
 
 ## Pending / Next Steps
 
-- [ ] **Ship the redesign** (branch `redesign`, session 2026-12-18) once the owner confirms Email Routing for support@findfilm.ai: fast-forward `main`, then migration 0004 → `./deploy.sh --branch main` → the worker → `SYNC_KEY`. Steps: `docs/mail-switch-on.md` §0.
+- [x] **Redesign shipped** 2026-12-18: Pages `c01337ab`, worker `827a751d`, migration 0004 on both databases.
+- [ ] **`SYNC_KEY`** on `ratingkino-sync` (owner): `openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put SYNC_KEY --name ratingkino-sync`.
+- [ ] **MX records for findfilm.ai** (owner): Email Routing for support@ and hello@ isn't on yet (no MX at the authoritative nameservers on 2026-12-18).
 - [ ] **Email on** (Notify Me, Friday Digest): Resend account and domain, `RESEND_API_KEY`, `MAIL_SECRET`, `MAIL_POSTAL`, the privacy page's mail section, then the switches. `docs/mail-switch-on.md` §1–5.
 - [ ] **After launch:** watch real 429s from the AI limits (60 per 10 min per connection) before changing them; one cleanup PR for the list in the 2026-12-18 block ("Post-launch cleanup").
 
