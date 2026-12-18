@@ -17,7 +17,7 @@ The code ships switched off. Until every step for a kind is done, its signup for
    If Cloudflare shows them any other way, the worker logs `[cron] no job for "..."`.
 4. The worker's manual trigger `/sync-now` answers 404 until it has a key of its own (the schedules don't need it):
    ```
-   openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put SYNC_KEY --name ratingkino-sync
+   openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put SYNC_KEY --config sync-worker.toml --env=""
    curl -H "X-Sync-Key: <that key>" 'https://<the worker>/sync-now?phase=rx'
    ```
    Keep the key in your password manager; Cloudflare doesn't show it again.
@@ -50,15 +50,16 @@ findfilm.ai has no MX record today, so nothing sent to it arrives.
 ## 3. Secrets, on both projects
 
 Paste the key when asked; don't put it in a file or on the command line.
+Run them in the repository root. The worker's commands name `sync-worker.toml`: there, wrangler reads `wrangler.toml` (the Pages project) and refuses `--name ratingkino-sync`.
 ```
 npx wrangler pages secret put RESEND_API_KEY --project-name ratingkino
-npx wrangler secret put RESEND_API_KEY --name ratingkino-sync
+npx wrangler secret put RESEND_API_KEY --config sync-worker.toml --env=""
 ```
 `MAIL_SECRET` signs the links. It must be the same on both, and 32 characters or more (shorter counts as missing). This makes one without showing it:
 ```
 S=$(openssl rand -hex 32)
 printf %s "$S" | npx wrangler pages secret put MAIL_SECRET --project-name ratingkino
-printf %s "$S" | npx wrangler secret put MAIL_SECRET --name ratingkino-sync
+printf %s "$S" | npx wrangler secret put MAIL_SECRET --config sync-worker.toml --env=""
 unset S
 ```
 Secrets on the Pages project only take effect with the next `./deploy.sh --branch main`. Before every run the worker asks the live site to
@@ -74,7 +75,7 @@ Don't change it later without need: links in emails already sent, unsubscribe in
 4. https://findfilm.ai/api/mail/config should say `"alerts":true` (browsers keep the answer five minutes, and an open tab for its session).
 5. Test with your own Gmail address: ask for a film, open the email, press Confirm, then use Unsubscribe. In Gmail,
    "Show original" should say PASS for SPF, DKIM and DMARC.
-   To watch: `npx wrangler pages deployment tail --project-name ratingkino` and `npx wrangler tail ratingkino-sync`.
+   To watch: `npx wrangler pages deployment tail --project-name ratingkino` and `npx wrangler tail --config sync-worker.toml --env=""`.
 
 Alerts go out daily at 14:00 UTC; 15:00 only finishes batches interrupted by a crash.
 
@@ -84,7 +85,7 @@ Alerts go out daily at 14:00 UTC; 15:00 only finishes batches interrupted by a c
    address, PO box or mail service, not your home. Type it on one line; `\n` starts a new line in the email.
    ```
    npx wrangler pages secret put MAIL_POSTAL --project-name ratingkino
-   npx wrangler secret put MAIL_POSTAL --name ratingkino-sync
+   npx wrangler secret put MAIL_POSTAL --config sync-worker.toml --env=""
    ```
    It isn't in the repository, but every digest reader sees it. Without it the digest stays off.
 2. `MAIL_DIGEST = "on"` in both files, then deploy both as in step 4.

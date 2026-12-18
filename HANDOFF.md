@@ -4,15 +4,15 @@
 
 ## ⚡ Most Recent Session (2026-12-18) — The Redesign of Both Layouts, Live
 
-On `main` (fast-forwarded from branch `redesign`) and live on https://findfilm.ai since 2026-12-18: Pages production `c01337ab` from `8b0b7b2` (`/build.json` = `20261218T090006Z-8b0b7b2`), worker `ratingkino-sync` version `827a751d` (12 schedules), D1 migration 0004 applied to `findfilm-users-preview` and then `findfilm-users`. Checked live: every page 200 (`/.dev.vars`, `/sync-worker.js`, `/docs/…` only get the home page as a fallback), `/api/mail/config` = `{"alerts":false,"digest":false}`, `/sync-now` without the key → 404, both layouts in en/uk/ar at 1440 and 390 with no console errors and no sideways scroll.
+On `main` (fast-forwarded from branch `redesign`, deleted locally and on GitHub afterwards) and live on https://findfilm.ai since 2026-12-18: Pages production `c01337ab` from `8b0b7b2` (`/build.json` = `20261218T090006Z-8b0b7b2`), worker `ratingkino-sync` version `827a751d` (12 schedules), D1 migration 0004 applied to `findfilm-users-preview` and then `findfilm-users`. Checked live: every page 200 (`/.dev.vars`, `/sync-worker.js`, `/docs/…` only get the home page as a fallback), `/api/mail/config` = `{"alerts":false,"digest":false}`, `/sync-now` without the key → 404, both layouts in en/uk/ar at 1440 and 390 with no console errors and no sideways scroll.
 
-**Still open after the deploy:** the worker secret `SYNC_KEY` (the owner sets it, step 4), and **findfilm.ai has no MX record**. The owner reported Email Routing live, but `dig MX findfilm.ai @dee.ns.cloudflare.com` answered nothing, so mail to support@ and hello@ isn't delivered. The owner chose to deploy anyway. Usually the last step in Email > Email Routing ("Add records and enable") is missing.
+**Still open after the deploy:** **findfilm.ai has no MX record** (still none on 2026-12-18 after the deploy; `SYNC_KEY` is set and verified). The owner reported Email Routing live, but `dig MX findfilm.ai @dee.ns.cloudflare.com` answered nothing, so mail to support@ and hello@ isn't delivered. The owner chose to deploy anyway. Usually the last step in Email > Email Routing ("Add records and enable") is missing.
 
-**Deploy order (followed 2026-12-18; steps 4–5 are the owner's):**
+**Deploy order (followed 2026-12-18; step 4 done by the owner, step 5 still open):**
 1. D1 migration `migrations/users/0004_mail.sql`: preview first, then production.
 2. Pages: `./deploy.sh --branch main`.
 3. Worker: `npx wrangler deploy --config sync-worker.toml --env=""` (must list 12 schedules). This also fixes the nightly trailer reactions, which are failing live (0 made, 40 failed).
-4. Worker secret `SYNC_KEY`, set by the owner: `openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put SYNC_KEY --name ratingkino-sync`. Without it `/sync-now` answers 404 to everyone; the schedules don't need it.
+4. Worker secret `SYNC_KEY`, set by the owner: `openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put SYNC_KEY --config sync-worker.toml --env=""`. Without it `/sync-now` answers 404 to everyone; the schedules don't need it.
 5. Email Routing for support@findfilm.ai and hello@findfilm.ai.
 
 Without 0004, `DELETE /api/me` fails ("no such table: mail_subs"). If the site goes before the worker, the AI limits' rows in `rate_limits` pile up until the worker's `sweepMail()` runs. Mail stays off until `RESEND_API_KEY` and `MAIL_SECRET` are set (plus `MAIL_POSTAL` for the digest) and the domain is verified. Every step, with the exact commands: **`docs/mail-switch-on.md`** (not published).
@@ -3457,9 +3457,10 @@ npx wrangler deploy --config sync-worker.toml --env=""
 npx wrangler pages secret put TMDB_KEY --project-name ratingkino
 npx wrangler pages secret put OMDB_KEY --project-name ratingkino
 
-# Sync Worker
-npx wrangler secret put TMDB_KEY --name ratingkino-sync
-npx wrangler secret put OMDB_KEY --name ratingkino-sync
+# Sync Worker: name its config. In the repo root, `--name ratingkino-sync` alone fails:
+# wrangler reads wrangler.toml (the Pages project) and refuses Workers commands.
+npx wrangler secret put TMDB_KEY --config sync-worker.toml --env=""
+npx wrangler secret put OMDB_KEY --config sync-worker.toml --env=""
 ```
 
 ---
@@ -3769,7 +3770,7 @@ The site is fully installable as a PWA on all platforms.
 ## Pending / Next Steps
 
 - [x] **Redesign shipped** 2026-12-18: Pages `c01337ab`, worker `827a751d`, migration 0004 on both databases.
-- [ ] **`SYNC_KEY`** on `ratingkino-sync` (owner): `openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put SYNC_KEY --name ratingkino-sync`.
+- [x] **`SYNC_KEY`** on `ratingkino-sync`: set by the owner and verified 2026-12-18 (listed by `npx wrangler secret list --config sync-worker.toml --env=""`; `/sync-now` without it still answers 404). To change it, run the same `secret put` as in the deploy steps.
 - [ ] **MX records for findfilm.ai** (owner): Email Routing for support@ and hello@ isn't on yet (no MX at the authoritative nameservers on 2026-12-18).
 - [ ] **Email on** (Notify Me, Friday Digest): Resend account and domain, `RESEND_API_KEY`, `MAIL_SECRET`, `MAIL_POSTAL`, the privacy page's mail section, then the switches. `docs/mail-switch-on.md` §1–5.
 - [ ] **After launch:** watch real 429s from the AI limits (60 per 10 min per connection) before changing them; one cleanup PR for the list in the 2026-12-18 block ("Post-launch cleanup").
@@ -3836,7 +3837,7 @@ The site is fully installable as a PWA on all platforms.
 - [x] **Owner's on-phone check of the touch pass** — confirmed 2026-10-16: swipe-to-close smooth, no sticky hovers, no focus zoom or text highlights; task closed
 - [ ] **Swipe-to-dismiss for Classic's other sheets** (actor profile, Tonight wizard, AI results) — needs a transform transition on each before `FFSheet` can spring them back
 - [x] **Old preview deployments can still write to production** — done 2026-10-28 (see the 2026-10-28d block): all 27 previews and 202 old production deployments deleted (newest 5 kept), previews bound to their own KV/D1 via `[env.preview]` (`6369bf8`), isolation verified with a throwaway preview. Delete command: `npx wrangler pages deployment delete <id> --project-name ratingkino --force` (**without `--force` it deletes nothing**); the list command only shows the newest 25, so re-list until empty
-- [x] **Security cleanup complete — keys deliberately not rotated** (owner decision 2026-10-29). The TMDB and OMDb keys were publicly downloadable from old deployments' `/.dev.vars` for ~2 months; those deployments are deleted, so they're no longer exposed, and the owner accepts the risk that copies were taken. If a key is ever revoked or abused (TMDB/OMDb errors, OMDb daily quota exhausted), rotate: new keys from the TMDB and OMDb account pages, then: `npx wrangler pages secret put TMDB_KEY --project-name ratingkino` and the same for `OMDB_KEY`; `npx wrangler secret put TMDB_KEY --name ratingkino-sync` (and `OMDB_KEY` if set there); the repo's `.dev.vars`; `TMDB_API_KEY` in the TikTok bot's `.dev.vars`. Then revoke the old keys and redeploy (`./deploy.sh`) so the Functions pick up the new secrets
+- [x] **Security cleanup complete — keys deliberately not rotated** (owner decision 2026-10-29). The TMDB and OMDb keys were publicly downloadable from old deployments' `/.dev.vars` for ~2 months; those deployments are deleted, so they're no longer exposed, and the owner accepts the risk that copies were taken. If a key is ever revoked or abused (TMDB/OMDb errors, OMDb daily quota exhausted), rotate: new keys from the TMDB and OMDb account pages, then: `npx wrangler pages secret put TMDB_KEY --project-name ratingkino` and the same for `OMDB_KEY`; `npx wrangler secret put TMDB_KEY --config sync-worker.toml --env=""` (and `OMDB_KEY` if set there); the repo's `.dev.vars`; `TMDB_API_KEY` in the TikTok bot's `.dev.vars`. Then revoke the old keys and redeploy (`./deploy.sh`) so the Functions pick up the new secrets
 - [ ] **Prune old production deployments now and then** — each one stays reachable at its hash URL with production bindings; keep the newest ~5
 - [ ] **Optional: Cloudflare Access on preview deployments** (Pages project → Settings → "Enable access policy"), so preview URLs need a login
 - [ ] **Preview-environment secrets** — the Pages preview env has none, so real full-stack previews (branch deploys running their own Functions) can't work. Either set TMDB_KEY/OMDB_KEY/WATCHMODE_API_KEY for `--env preview`, or keep using the pass-through recipe in the 2026-09-28 session block
