@@ -2,7 +2,19 @@
 
 ---
 
-## ⚡ Most Recent Session (2026-11-10) — The Top Bar Can't Widen the Page on Phones
+## ⚡ Most Recent Session (2026-12-17) — Photo Search Works Again
+
+All commits on `main`, live on https://findfilm.ai (Pages production `d92f2d30` from `c183d2d`, `/build.json` = `20261217T153049Z-c183d2d`).
+
+| Commit | Feature |
+|--------|---------|
+| `c183d2d` | **Photo search works again** (`handleVibeCheck` in `functions/api/[[path]].js`). Cloudflare retired `@cf/llava-hf/llava-1.5-7b-hf`, so every photo sent to `/api/vibe-check` came back as a 502 on production. Now `@cf/moondream/moondream3.1-9B-A2B` with `task: 'query'`, the photo as a base64 data URI, `reasoning: false`. Two things its docs don't say: it streams unless `stream: false` is sent, and the binding wraps the answer (`vResp.result.answer`). `vibeSource` (the "The AI saw" line) is now the first clause, cut between words. Confirmed on production before (502) and after: three stills, each 200 with six fitting films in 9–11 s; a Spotify link still works. |
+
+**In progress, not on `main`:** the full redesign of both layouts lives uncommitted in the worktree `.claude/worktrees/redesign` (branch `redesign`). It contains this same photo fix. Nothing of it is deployed.
+
+---
+
+## Session (2026-11-10) — The Top Bar Can't Widen the Page on Phones
 
 All commits on `main`, all live on https://findfilm.ai (Pages production `fc58e2b5` from `f3bc9c4`). The ratingkino.com move is still switched off (`LIVE = false`).
 
