@@ -3,15 +3,15 @@
    Scope: / (root-level, covers entire origin)
 
    Strategy:
-     • Shell (index.html)  → Network-first, fallback to cache
-     • Static assets       → Cache-first, background revalidate
+     • Pages               → Network-first; offline the page's own copy, else the home page
+     • Static assets       → Cache-first, background revalidate; one version of each
      • API / external      → Network-only (never cache)
      • /build.json         → Network-only (assets/fresh.js: has the site been redeployed?)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ff-v3: the icons and og-image.jpg moved to ?v= URLs (tools/icons/make.py
-   keeps the SHELL entries below in step), so the old bare-URL copies go. */
-const CACHE  = 'ff-v3';
+/* ff-v4: nearly every file changed with the redesign, so the old cache goes as a whole. From
+   here on keepOne() below drops the old version of a file when the new one is stored. */
+const CACHE  = 'ff-v4';
 
 /* Every entry here must actually exist. Removed from the original list:
      • /assets/favicon.ico — never existed in the repo (only favicon.png /
@@ -20,14 +20,15 @@ const CACHE  = 'ff-v3';
        returning 200 text/html, so an HTML document got cached under an .ico
        URL and was then served cache-first forever.
      • /index.html — Pages 308-redirects it to /, so it was a duplicate of the
-       '/' entry fetched via a redirect. '/' alone is the shell. */
+       '/' entry fetched via a redirect. '/' alone is the shell.
+     • og-image.jpg and icon-512.png — 330 KB that no visitor sees on a page:
+       link previews and the system's install dialog fetch them themselves.
+   tools/icons/make.py keeps the icons' ?v= here in step. */
 const SHELL  = [
   '/',
   '/assets/site.webmanifest?v=a2477eb4',
   '/assets/apple-touch-icon.png?v=91d3d975',
   '/assets/icon-192.png?v=52e4c6a7',
-  '/assets/icon-512.png?v=e87f3912',
-  '/assets/og-image.jpg?v=f27f1f6e',
 ];
 
 /* ── Install: pre-cache the app shell ─────────────────────────────────────── */
@@ -67,6 +68,30 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
+/* ── What is kept ─────────────────────────────────────────────────────────── */
+// One copy per page, whatever follows the "?": a film's address (/?movie=27205) is the home page.
+// /tv/<id> and /pitch/<id> are one page each too (_redirects).
+function pageKey(url) {
+  const oneForAll = /^\/(tv|pitch)\//.exec(url.pathname);
+  return oneForAll ? oneForAll[0] : url.pathname;
+}
+
+// Offline: the page itself, then the layout it belongs to, then the home page.
+async function keptPage(url) {
+  const cache = await caches.open(CACHE);
+  return (await cache.match(pageKey(url)))
+    || (/^\/cinematic(\/|$)/.test(url.pathname) && (await cache.match('/cinematic/')))
+    || (await cache.match('/'))
+    || Response.error();
+}
+
+// A new version of a file (the same path with another ?v=) replaces the one kept before.
+async function keepOne(cache, request, res) {
+  await cache.put(request, res);
+  const versions = await cache.keys(request, { ignoreSearch: true });
+  await Promise.all(versions.filter((old) => old.url !== request.url).map((old) => cache.delete(old)));
+}
+
 /* ── Fetch ────────────────────────────────────────────────────────────────── */
 self.addEventListener('fetch', (e) => {
   const { request } = e;
@@ -100,26 +125,29 @@ self.addEventListener('fetch', (e) => {
         .then((res) => {
           if (res.ok) {
             const clone = res.clone();
-            caches.open(CACHE).then((c) => c.put(request, clone));
+            e.waitUntil(caches.open(CACHE).then((c) => c.put(pageKey(url), clone)).catch(() => {}));
           }
           return res;
         })
-        // NOTE: `caches.match(a) || caches.match(b)` never falls through — a
-        // Promise is always truthy — so this has to await the first result.
-        .catch(async () => (await caches.match('/')) || Response.error())
+        .catch(() => keptPage(url))
     );
     return;
   }
 
   // Static assets → cache-first, background revalidate (stale-while-revalidate)
-  e.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(request);
-      const fetchPromise = fetch(request).then((res) => {
-        if (res.ok) cache.put(request, res.clone());
-        return res;
-      });
-      return cached || fetchPromise;
-    })
-  );
+  const kept  = caches.open(CACHE).then((cache) => cache.match(request));
+  const fresh = fetch(request).then((res) => {
+    // Pages answers for a file that isn't there with the home page and 200: not worth keeping.
+    const isHTML = (res.headers.get('content-type') || '').includes('text/html');
+    if (res.ok && !(isHTML && url.pathname.startsWith('/assets/'))) {
+      const clone = res.clone();
+      e.waitUntil(caches.open(CACHE).then((c) => keepOne(c, request, clone)).catch(() => {}));
+    }
+    return res;
+  });
+  e.waitUntil(fresh.catch(() => {}));
+  e.respondWith(kept.then((hit) => hit || fresh.catch(async () =>
+    // Offline, and this version was never kept: a page from before the last release asks for the
+    // file as it was then. Another version of it is better than none.
+    (await caches.match(request, { ignoreSearch: true })) || Response.error())));
 });

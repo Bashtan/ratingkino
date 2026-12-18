@@ -13,6 +13,17 @@ name                   = "ratingkino"
 pages_build_output_dir = "dist"
 compatibility_date     = "2024-11-01"
 
+# Email (functions/_lib/mail.js): signups and their confirmations; sync-worker.toml has the same switches for the
+# sending jobs, so change both and redeploy both. A kind is off until its switch is "on" and the secrets
+# RESEND_API_KEY and MAIL_SECRET (32 characters or more) exist. The digest also needs the secret MAIL_POSTAL, the postal
+# address marketing email must carry. Never write that address here: the commit and deploy checks refuse it.
+# At most 60 confirmations a day go out, leaving the rest of Resend's free 100 to the alerts; the form then says "try
+# later". On a paid plan raise it in both files with a var named MAIL_CONFIRMS_PER_DAY.
+[vars]
+MAIL_ALERTS = "off"
+MAIL_DIGEST = "off"
+MAIL_FROM   = "FindFilm.ai <hello@findfilm.ai>"
+
 [[kv_namespaces]]
 binding = "MOVIES_CACHE"
 id      = "9b1ddd3fe25446c390304fd3a460606e"
@@ -49,9 +60,14 @@ remote     = true
 # Preview deployments (any --branch other than main) get their own KV and D1.
 # Without this block Pages applies the top-level bindings above to previews too,
 # so every preview URL could write to the production cache and Pitch database.
-# kv_namespaces, d1_databases and ai are non-inheritable: once [env.preview]
+# vars, kv_namespaces, d1_databases and ai are non-inheritable: once [env.preview]
 # overrides one, all of them must be restated here or the deploy fails to validate.
 # Preview D1 schema: npx wrangler d1 execute findfilm-pitch-preview --remote --file=schema.sql
+[env.preview.vars]
+MAIL_ALERTS = "off"
+MAIL_DIGEST = "off"
+MAIL_FROM   = "FindFilm.ai <hello@findfilm.ai>"
+
 [[env.preview.kv_namespaces]]
 binding = "MOVIES_CACHE"
 id      = "c2367fa6be864a4c9e6e4a4f4d8d66c5"   # ratingkino-preview-cache

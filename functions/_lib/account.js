@@ -16,7 +16,7 @@
    POST /api/auth/apple   { credential, name? } → the same, while APPLE_CLIENT_ID is set; else 404
    POST /api/auth/logout  → { ok: true }
    GET  /api/me           → { user } or { user: null }
-   DELETE /api/me         → { ok: true }: the account and everything of theirs
+   DELETE /api/me         → { ok: true }: the account and everything of theirs, email signups included
    POST /api/me/sync      merge saved data: functions/_lib/sync.js */
 
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -51,7 +51,7 @@ function verifyWithProvider(provider, token, nonce) {
 }
 
 /* ── Responses and cookies ── */
-function json(body, status = 200, cookies = []) {
+export function json(body, status = 200, cookies = []) {
   const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   cookies.forEach(c => headers.append('Set-Cookie', c));
   return new Response(JSON.stringify(body), { status, headers });
@@ -81,9 +81,9 @@ export async function sha256(text) {
 }
 
 /* ── Every request ── */
-const allowedHost = host => host === 'findfilm.ai' || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.ratingkino.pages.dev');
+export const allowedHost = host => host === 'findfilm.ai' || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.ratingkino.pages.dev');
 
-function refused(request, env) {
+export function refused(request, env) {
   const url = new URL(request.url);
   if (!allowedHost(url.hostname)) return json({ error: 'Not available here' }, 403);
   if (request.method !== 'GET' && request.headers.get('Origin') !== url.origin) return json({ error: 'Bad origin' }, 403);
@@ -91,13 +91,28 @@ function refused(request, env) {
   return null;
 }
 
-export async function overLimit(db, key, limit, now, waitUntil) {
-  const id = `${key}:${Math.floor(now / WINDOW_MS)}`;
+// What the limits count by. One IPv6 customer has a whole /64, so the address's first half stands for the connection.
+export function connection(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.split('::').map(part => part.split(':').filter(Boolean));
+  return [...head, ...Array(tail ? Math.max(0, 8 - head.length - tail.length) : 0).fill('0'), ...(tail || [])].slice(0, 4).join(':');
+}
+
+const limitId = (key, now, windowMs) => `${key}:${Math.floor(now / windowMs)}`;
+export async function overLimit(db, key, limit, now, waitUntil, windowMs = WINDOW_MS) {
+  const id = limitId(key, now, windowMs);
   const row = await db.prepare('INSERT INTO rate_limits (id, count, expires_at) VALUES (?1, 1, ?2) ON CONFLICT(id) DO UPDATE SET count = count + 1 RETURNING count')
-    .bind(id, now + 2 * WINDOW_MS).first();
+    .bind(id, now + 2 * windowMs).first();
   waitUntil?.(db.prepare('DELETE FROM rate_limits WHERE expires_at < ?1').bind(now).run().catch(() => {}));
   return row.count > limit;
 }
+// Is it used up already? Counts nothing.
+export async function atLimit(db, key, limit, now, windowMs = WINDOW_MS) {
+  return (await db.prepare('SELECT count FROM rate_limits WHERE id = ?1').bind(limitId(key, now, windowMs)).first('count') || 0) >= limit;
+}
+export const uncount = (db, key, now, windowMs = WINDOW_MS) =>
+  db.prepare('UPDATE rate_limits SET count = count - 1 WHERE id = ?1').bind(limitId(key, now, windowMs)).run();
 
 const field = v => (typeof v === 'string' && v.trim() ? v.trim().slice(0, MAX_FIELD) : null);
 
@@ -151,7 +166,7 @@ async function signIn(request, env, provider, verify, waitUntil) {
 }
 
 // → { hash, token, user, stale } for this request's live session, or null.
-async function currentSession(request, env, now) {
+export async function currentSession(request, env, now) {
   const url = new URL(request.url), token = readCookie(request, url, 'ff_session');
   if (!token) return null;
   const hash = await sha256(token);
@@ -213,7 +228,10 @@ export async function handleMe({ request, env, params, waitUntil }) {
   if (request.method === 'DELETE') {
     const session = await currentSession(request, env, now);
     if (!session) return json({ error: 'Not signed in' }, 401);
-    await env.USERS.prepare('DELETE FROM users WHERE id = ?1').bind(session.user.id).run();   // the rest cascades
+    await env.USERS.batch([   // everything else of theirs cascades
+      env.USERS.prepare('DELETE FROM mail_subs WHERE email = ?1').bind(String(session.user.email || '').trim().toLowerCase()),   // signed up while signed out
+      env.USERS.prepare('DELETE FROM users WHERE id = ?1').bind(session.user.id),
+    ]);
     return json({ ok: true }, 200, [clearSession(url)]);
   }
 

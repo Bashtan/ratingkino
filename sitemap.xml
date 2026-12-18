@@ -5,4 +5,19 @@
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
+  <url>
+    <loc>https://findfilm.ai/about/</loc>
+  </url>
+  <url>
+    <loc>https://findfilm.ai/ratings/</loc>
+  </url>
+  <url>
+    <loc>https://findfilm.ai/affiliates/</loc>
+  </url>
+  <url>
+    <loc>https://findfilm.ai/contact/</loc>
+  </url>
+  <url>
+    <loc>https://findfilm.ai/privacy/</loc>
+  </url>
 </urlset>

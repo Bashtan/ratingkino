@@ -1,0 +1,46 @@
+/* ═══════════════════════════════════════
+   The Share Card (assets/share-card.js): the preview, the wide/tall switch and the buttons, in
+   Classic's #sharePanel and in Cinematic's #shareCardOverlay. Colours and parts: assets/ff-ui.css.
+   Loaded on first use by FFLazy. After editing run: node tools/hash-assets.mjs
+   ═══════════════════════════════════════ */
+.fsc { container-type: inline-size; display: grid; gap: 14px; text-align: start; color: var(--ff-ink); font: 400 14.5px/1.45 var(--ff-ui); }
+.fsc p { margin: 0; }
+.fsc [hidden] { display: none; }
+
+/* The box the picture will fill, from the first moment: nothing moves when it arrives. */
+.fsc-stage { display: flex; justify-content: center; }
+.fsc-frame { position: relative; box-sizing: border-box; width: 100%; aspect-ratio: 1200 / 630; overflow: hidden; border-radius: var(--ff-r-img); background: var(--ff-canvas); outline: 1px solid var(--ff-line); }
+.fsc[data-shape="tall"] .fsc-frame { width: auto; height: min(46svh, 400px); aspect-ratio: 1080 / 1920; }
+.fsc-frame img { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity var(--ff-slow); }
+.fsc[data-state="ready"] .fsc-frame img { opacity: 1; }
+
+.fsc-wait, .fsc-fail { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; padding: 16px; text-align: center; color: var(--ff-ink-2); }
+.fsc-fail { visibility: hidden; }
+.fsc-fail .fx-link { min-height: 44px; }
+.fsc-wait { opacity: 0; pointer-events: none; }
+.fsc[data-state="fail"] .fsc-fail { visibility: visible; }
+/* Most cards are drawn already and show at once; the words are for the first draw. */
+.fsc[data-state="wait"] .fsc-wait { opacity: 1; transition: opacity var(--ff-slow) 700ms; }
+
+.fsc-shapes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fsc-hint { margin-inline-start: 6px; font-size: 13.5px; color: var(--ff-ink-2); }
+/* Always on its own line where one of the two hints would wrap: the buttons stay under the finger. */
+@container (max-width: 480px) { .fsc-hint { flex-basis: 100%; margin: 0; } }
+
+/* Save and Share move to the next row together: one of the three alone there looks left over. */
+.fsc-acts, .fsc-acts-2 { display: flex; flex-wrap: wrap; gap: 8px; }
+.fsc-acts-2, .fsc-acts .fx-btn { flex: 1 1 auto; }
+.fsc-two { display: grid; }
+.fsc-two > span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 9px; transition: opacity var(--ff-fast); }
+.fsc-two > span + span, .is-said .fsc-two > span:first-child { opacity: 0; }
+.is-said .fsc-two > span + span { opacity: 1; }
+.fsc-link { text-align: start; }
+
+/* ── Its own dialog (Cinematic) ──────────────────────────────────────────── */
+.fsc-body { padding: 16px 24px 24px; }
+@media (min-width: 769px) {
+  .fsc-box { width: min(680px, 100%); }
+  /* In a centred box a taller picture would move the switch from under the pointer. */
+  .fsc-body .fsc-frame, .fsc-body .fsc[data-shape="tall"] .fsc-frame { width: auto; height: min(332px, 46svh); }
+}
+@media (max-width: 768px) { .fsc-body { padding: 12px 16px 20px; } }

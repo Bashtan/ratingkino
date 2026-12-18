@@ -157,6 +157,8 @@ def ico(frames):
 
 def og_image(bot, work):
     shutil.copy(os.path.join(HERE, 'og.html'), os.path.join(work, 'og.html'))
+    for f in ('fonts/noto-serif-display-latin.woff2', 'fonts/golos-text-latin.woff2', 'grain.png'):
+        shutil.copy(os.path.join(ROOT, 'assets', f), work)
     fit(bot, 1000, 1000).save(os.path.join(work, 'bot.png'))
     shot = os.path.join(work, 'og.png')
     if not os.path.exists(CHROME):

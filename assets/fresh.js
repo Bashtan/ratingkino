@@ -14,12 +14,14 @@
      reloads — at most once per build (sessionStorage ff_fresh_reload), so a
      stale copy served offline can't start a loop.
 
-   Nobody is mid-task after ten minutes away, which is what makes a silent
-   reload acceptable. Without /build.json (local static dev) it does nothing.
+   After ten minutes away a silent reload is acceptable, unless something typed
+   and not sent yet (an email address, a review) would be lost: then it waits
+   until the page has been away for a day. Without /build.json (local static
+   dev) it does nothing.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var AWAY_MS = 10 * 60 * 1000;
+  var AWAY_MS = 10 * 60 * 1000, DRAFT_MS = 24 * 60 * 60 * 1000;
   var RELOADED_KEY = 'ff_fresh_reload';
   var loadedBuild = null, hiddenAt = 0, checking = false;
 
@@ -29,12 +31,17 @@
       .then(function (j) { return (j && typeof j.build === 'string') ? j.build : null; })
       .catch(function () { return null; });   // offline: try again next time
   }
+  // Typed and not sent yet: a reload would throw it away.
+  function typing() {
+    return [].some.call(document.querySelectorAll('input[type="email"], textarea'), function (f) { return f.value !== f.defaultValue; });
+  }
   function check() {
     if (checking || !loadedBuild) return;
     checking = true;
     liveBuild().then(function (build) {
       checking = false;
       if (!build || build === loadedBuild) return;
+      if (typing() && Date.now() - hiddenAt < DRAFT_MS) return;   // asked again the next time they come back
       try {
         if (sessionStorage.getItem(RELOADED_KEY) === build) return;
         sessionStorage.setItem(RELOADED_KEY, build);

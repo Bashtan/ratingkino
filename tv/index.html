@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>FindFilm.ai — TV</title>
+<title>FindFilm.ai on your TV</title>
 <!-- Favicons + the link preview: tools/icons/make.py keeps their ?v= in step. -->
 <link rel="icon" href="/favicon.ico?v=808ed2ea" sizes="any">
 <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16x16.png?v=45356b32">
@@ -13,327 +13,270 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png?v=91d3d975">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FindFilm.ai">
-<meta property="og:title" content="FindFilm.ai — TV">
-<meta property="og:description" content="Find your movie using AI. 240,000 films with aggregated scores from IMDb, Rotten Tomatoes &amp; Metacritic into one weighted rating.">
-<meta property="og:image" content="https://findfilm.ai/assets/og-image.jpg?v=f27f1f6e">
+<meta property="og:title" content="FindFilm.ai on your TV">
+<meta property="og:description" content="The trailer, the ratings and the story of the film you picked, on the big screen.">
+<meta property="og:image" content="https://findfilm.ai/assets/og-image.jpg?v=cec01621">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The FindFilm.ai robot mascot">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="FindFilm.ai — TV">
-<meta name="twitter:description" content="Find your movie using AI. 240,000 films with aggregated scores from IMDb, Rotten Tomatoes &amp; Metacritic into one weighted rating.">
-<meta name="twitter:image" content="https://findfilm.ai/assets/og-image.jpg?v=f27f1f6e">
+<meta name="twitter:title" content="FindFilm.ai on your TV">
+<meta name="twitter:description" content="The trailer, the ratings and the story of the film you picked, on the big screen.">
+<meta name="twitter:image" content="https://findfilm.ai/assets/og-image.jpg?v=cec01621">
 <meta name="twitter:image:alt" content="The FindFilm.ai robot mascot">
+<meta name="theme-color" content="#09090B">
+<link rel="stylesheet" href="/assets/ff-ui.css?v=1f47cba9">
 <style>
-  :root {
-    --bg: #07070d;
-    --text: #f4f1ff;
-    --sub: rgba(244,241,255,0.62);
-    --cyan: #06b6d4;
-    --card: rgba(20,20,32,0.72);
+  /* Opened by TV browsers and cast receivers, some of them ten years behind a phone. So: no gap, inset,
+     aspect-ratio, clamp, svh or :has; the colours are written out; the script is ES5 with XMLHttpRequest.
+     Nothing is fixed or absolute except the backdrop behind the page and the player inside its own box:
+     the trailer plays with nothing in front of it. */
+  * { box-sizing: border-box; }
+  html { font-size: 16px; }
+  body { margin: 0; background: #09090B; color: #F4F4F0; font-family: 'FF Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  p, h1 { margin: 0; }
+  #bg, #scrim { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 0; }
+  #bg { background-position: center 20%; background-size: cover; }
+  #scrim { background: rgba(9, 9, 11, 0.86); }
+  main { display: block; }   /* a browser that doesn't know the element takes it for text */
+  #page { position: relative; z-index: 1; max-width: 640px; margin: 0 auto; padding: 16px 14px 28px; }
+  #brand { display: flex; align-items: center; margin-bottom: 22px; font-size: 17px; font-weight: 600; }
+  #brand svg { display: block; width: 1.75em; height: 1.75em; margin-right: 0.5em; }
+  #brand i { color: #ABA69C; font-style: normal; }
+  #title { font-family: 'FF Display', Georgia, serif; font-weight: 500; font-size: 42px; line-height: 1.04; word-wrap: break-word; overflow-wrap: break-word; }
+  #sub { margin-top: 10px; color: #ABA69C; font-size: 15px; line-height: 1.5; }
+  #sub span { display: inline-block; margin-right: 1em; }
+  #sub .n { font-family: 'FF Num', Menlo, Consolas, monospace; font-size: 0.9em; }
+  #score { margin-top: 20px; padding: 16px 0; border-top: 1px solid rgba(255, 255, 255, 0.18); border-bottom: 1px solid rgba(255, 255, 255, 0.18); }
+  #uNum { font: 400 60px/1 'FF Num', Menlo, Consolas, monospace; letter-spacing: -0.05em; }
+  #uNum.top { color: #F0A93B; }
+  #uLbl { margin: 6px 0 10px; color: #ABA69C; font-size: 15px; }
+  .bar { display: flex; align-items: center; padding: 5px 0; font-size: 15px; line-height: 1.3; }
+  .bar span { flex: none; width: 8.6em; }
+  .bar div { flex: 1 1 auto; height: 4px; background: #34343A; }
+  .bar div.half { height: 8px; }
+  .bar div b { display: block; height: 100%; background: #F4F4F0; }
+  .bar em { flex: none; width: 3.6em; text-align: right; font: 400 0.95em/1.3 'FF Num', Menlo, Consolas, monospace; }
+  #player { position: relative; width: 100%; min-height: 200px; margin-top: 24px; padding-top: 56.25%; background: #000 center / cover no-repeat; }
+  #player iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+  #noTrailer { position: absolute; left: 16px; bottom: 16px; padding: 8px 12px; border-radius: 8px; background: rgba(9, 9, 11, 0.8); color: #F4F4F0; font-size: 16px; }
+  #overview { margin-top: 20px; color: #F4F4F0; font-size: 17px; line-height: 1.5; }
+  #credits { margin-top: 24px; color: #ABA69C; font-size: 13px; line-height: 1.5; }
+  #credits img { display: inline-block; width: 92px; height: 12px; margin-right: 12px; vertical-align: -1px; }
+  #credits span, #credits a { display: inline-block; margin-right: 16px; }
+  #credits a { padding: 12px 0; color: #F4F4F0; }
+  #note { max-width: 34em; padding: 8vh 0; }
+  #note h1 { font-family: 'FF Display', Georgia, serif; font-weight: 500; font-size: 42px; line-height: 1.04; }
+  #note p { margin: 14px 0 22px; color: #ABA69C; font-size: 18px; line-height: 1.5; }
+
+  /* A television: 1 rem is a 120th of the screen's width, so 1280, 1920 and 3840 pixels all give the same
+     picture. A 5% margin all round, for sets that cut off the edges. */
+  @media (min-width: 960px) and (min-aspect-ratio: 3/2) {
+    html { font-size: 0.83333vw; }
+    #page { max-width: none; padding: 3.2rem 6rem; }
+    #brand { margin-bottom: 1.8rem; font-size: 1.7rem; }
+    #cols { display: flex; align-items: flex-start; }
+    #info { flex: none; width: 31rem; margin-right: 4rem; }
+    #player { flex: none; width: 73rem; min-height: 0; height: 41.0625rem; margin-top: 0; padding-top: 0; }
+    #title { font-size: 6.4rem; }
+    #title.mid { font-size: 4.6rem; }
+    #title.long { font-size: 3.4rem; }
+    #sub { margin-top: 1.2rem; font-size: 1.7rem; }
+    #score { margin-top: 1.8rem; padding: 1.6rem 0; }
+    #uNum { font-size: 7rem; }
+    #uLbl { margin: 0.5rem 0 1rem; font-size: 1.6rem; }
+    .bar { padding: 0.45rem 0; font-size: 1.6rem; }
+    .bar div { height: 0.4rem; }
+    .bar div.half { height: 0.8rem; }
+    #noTrailer { left: 2rem; bottom: 2rem; padding: 0.8rem 1.4rem; font-size: 1.8rem; }
+    #overview { width: 73rem; margin: 1.7rem 0 0 35rem; font-size: 1.7rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    #credits { margin-top: 1.3rem; font-size: 1.5rem; }
+    #credits img { width: 9.2rem; height: 1.2rem; margin-right: 1.4rem; vertical-align: -0.1rem; }
+    #credits span, #credits a { margin-right: 2.4rem; }
+    #credits a { padding: 0.4rem 0; }
+    #note { max-width: 70rem; }
+    #note h1 { font-size: 7rem; }
+    #note p { margin: 2rem 0 3rem; font-size: 2.2rem; }
+    #note .fx-btn { font-size: 1.8rem; padding: 1.2rem 2rem; }
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body {
-    height: 100%; width: 100%;
-    background: var(--bg); color: var(--text);
-    font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    overflow: hidden;
-  }
-  /* Full-bleed blurred backdrop */
-  #bg {
-    position: fixed; inset: -8%;
-    background-size: cover; background-position: center;
-    filter: blur(34px) brightness(0.42) saturate(1.15);
-    transform: scale(1.1);
-    transition: opacity 0.8s ease; opacity: 0;
-    z-index: 0;
-  }
-  #bg.ready { opacity: 1; }
-  #scrim {
-    position: fixed; inset: 0; z-index: 1;
-    background:
-      radial-gradient(120% 90% at 50% 0%, rgba(7,7,13,0.15) 0%, rgba(7,7,13,0.72) 65%, rgba(7,7,13,0.94) 100%);
-  }
-  /* Leanback stage */
-  #stage {
-    position: relative; z-index: 2;
-    height: 100%; width: 100%;
-    display: flex; flex-direction: column;
-    align-items: center; justify-content: center;
-    gap: clamp(16px, 3vh, 40px);
-    padding: clamp(20px, 4vh, 64px) clamp(20px, 5vw, 90px);
-    text-align: center;
-  }
-  /* Header: title + unified rating */
-  #head {
-    display: flex; flex-direction: column; align-items: center;
-    gap: clamp(10px, 1.6vh, 22px);
-    max-width: 1400px;
-  }
-  #title {
-    font-size: clamp(28px, 4.4vw, 68px);
-    font-weight: 800; line-height: 1.05;
-    letter-spacing: -0.5px;
-    text-shadow: 0 4px 30px rgba(0,0,0,0.6);
-  }
-  #sub { font-size: clamp(13px, 1.5vw, 22px); color: var(--sub); font-weight: 500; }
-  .rating-wrap {
-    display: flex; align-items: center; gap: clamp(14px, 2vw, 30px);
-    flex-wrap: wrap; justify-content: center;
-  }
-  .unified {
-    display: flex; align-items: center; gap: clamp(10px, 1.2vw, 18px);
-    background: var(--card);
-    border: 2px solid var(--score-color, #22c55e);
-    border-radius: 100px;
-    padding: clamp(8px, 1.1vh, 16px) clamp(16px, 1.6vw, 28px);
-    box-shadow: 0 8px 40px rgba(0,0,0,0.45), 0 0 30px -8px var(--score-color, #22c55e);
-    backdrop-filter: blur(10px);
-  }
-  .unified .num {
-    font-size: clamp(30px, 3.6vw, 58px); font-weight: 800;
-    color: var(--score-color, #22c55e); line-height: 1;
-  }
-  .unified .lbl {
-    text-align: left; font-size: clamp(10px, 1vw, 15px);
-    text-transform: uppercase; letter-spacing: 1.5px; color: var(--sub); font-weight: 700;
-  }
-  .unified .lbl b { display: block; color: var(--text); font-size: clamp(12px, 1.1vw, 17px); letter-spacing: 0.5px; }
-  .src-chips { display: flex; gap: clamp(8px, 1vw, 16px); flex-wrap: wrap; justify-content: center; }
-  .src-chip {
-    display: flex; align-items: center; gap: 7px;
-    background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 100px;
-    padding: clamp(5px, 0.7vh, 10px) clamp(11px, 1vw, 18px);
-    font-size: clamp(12px, 1.15vw, 18px); font-weight: 700;
-  }
-  .src-chip span { color: var(--sub); font-weight: 600; font-size: 0.82em; }
-  /* Trailer player */
-  #player {
-    position: relative;
-    width: min(74vw, 132vh);
-    aspect-ratio: 16 / 9;
-    border-radius: clamp(10px, 1.4vw, 22px);
-    overflow: hidden;
-    background: #000;
-    box-shadow: 0 30px 90px -20px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.06);
-  }
-  #player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-  #noTrailer {
-    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    color: var(--sub); font-size: clamp(14px, 1.4vw, 22px); font-weight: 600;
-  }
-  /* Overview */
-  #overview {
-    max-width: 900px; color: var(--sub);
-    font-size: clamp(13px, 1.35vw, 20px); line-height: 1.55; font-weight: 500;
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-  }
-  /* Brand watermark */
-  #brand {
-    position: fixed; bottom: clamp(14px, 2.4vh, 30px); right: clamp(16px, 2.4vw, 34px);
-    z-index: 3; display: flex; align-items: center; gap: 8px;
-    color: var(--sub); font-weight: 800; font-size: clamp(12px, 1.1vw, 17px);
-    letter-spacing: 0.5px; opacity: 0.75;
-  }
-  #brand b { color: var(--cyan); }
-  /* States */
-  #loader {
-    position: fixed; inset: 0; z-index: 5;
-    display: flex; align-items: center; justify-content: center;
-    background: var(--bg);
-  }
-  .spin {
-    width: 54px; height: 54px; border-radius: 50%;
-    border: 4px solid rgba(255,255,255,0.14);
-    border-top-color: var(--cyan);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  #errbox {
-    display: none; z-index: 4; position: relative;
-    max-width: 620px; color: var(--text);
-  }
-  #errbox h1 { font-size: clamp(22px, 3vw, 40px); margin-bottom: 12px; }
-  #errbox p { color: var(--sub); font-size: clamp(14px, 1.4vw, 20px); }
+  @media (forced-colors: active) { .bar div { border: 1px solid; } .bar div b { forced-color-adjust: none; background: CanvasText; } }
 </style>
 </head>
 <body>
-  <div id="bg"></div>
-  <div id="scrim"></div>
+<div id="bg"></div>
+<div id="scrim"></div>
+<main id="page">
+  <div id="brand"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M7 6v24M7 6h17M7 17h12" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 20.5 30 25.5 19 30.5Z" fill="#F0A93B"/></svg>FindFilm<i>.ai</i></div>
 
-  <div id="loader"><div class="spin"></div></div>
+  <div id="note" role="status">
+    <h1 id="noteTitle">Loading</h1>
+    <p id="noteText"></p>
+    <a class="fx-btn" id="noteBtn" href="/" style="display:none">Open FindFilm.ai</a>
+  </div>
 
   <div id="stage" style="display:none">
-    <div id="head">
-      <div id="title"></div>
-      <div id="sub"></div>
-      <div class="rating-wrap">
-        <div class="unified" id="unified" style="display:none">
-          <div class="num" id="uNum">—</div>
-          <div class="lbl">FindFilm<br><b>Unified Rating</b></div>
+    <div id="cols">
+      <div id="info">
+        <h1 id="title"></h1>
+        <p id="sub"></p>
+        <div id="score" style="display:none">
+          <p id="uNum"></p>
+          <p id="uLbl"></p>
+          <div id="bars"></div>
         </div>
-        <div class="src-chips" id="srcChips"></div>
       </div>
+      <div id="player"><p id="noTrailer" style="display:none">There’s no trailer for this one.</p></div>
     </div>
-
-    <div id="player">
-      <div id="noTrailer" style="display:none">Trailer unavailable</div>
-    </div>
-
-    <div id="overview"></div>
+    <p id="overview"></p>
+    <p id="credits"><img src="/assets/tmdb.svg" width="92" height="12" alt="TMDB"><span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span><span id="omdb" style="display:none">Ratings from OMDb</span><a href="/privacy/">Privacy</a></p>
   </div>
-
-  <div id="errbox">
-    <h1>Nothing to play</h1>
-    <p>This TV link is missing a valid movie. Head back to FindFilm.ai and cast again.</p>
-  </div>
-
-  <div id="brand">✦ FindFilm<b>.ai</b></div>
+</main>
 
 <script>
-/* ── Leanback TV receiver. Standalone — NOT a mirror of the main app. ──
-   Reads the movie id from /tv/{id} (rewrite) or ?m={id}, fetches TMDB +
-   OMDb through the site's own /api proxy, shows a blurred backdrop, the
-   unified rating (same weighted formula as the app), and an autoplaying
-   fullscreen trailer. */
+/* ── TV receiver. Standalone: NOT a mirror of the main app. ──
+   Reads the id from /tv/{id} (rewrite) or ?m={id}; ?type=tv when it is a series. Gets TMDB + OMDb
+   through the site's own /api proxy, then shows the score (same formula as the app) and an
+   autoplaying, muted trailer: TV browsers block sound until somebody presses a button. */
 (function () {
-  var TIMG_ORIG = 'https://image.tmdb.org/t/p/original';
-  var TIMG_W1280 = 'https://image.tmdb.org/t/p/w1280';
+  var IMG = 'https://image.tmdb.org/t/p/w1280';
+  var RATINGS_WAIT_MS = 2500;   // the trailer doesn't wait longer than this for the ratings
 
-  function getMovieId() {
-    var m = location.pathname.match(/\/tv\/(\d+)/);
-    if (m) return m[1];
-    var q = new URLSearchParams(location.search).get('m');
-    return q && /^\d+$/.test(q) ? q : null;
+  function $(id) { return document.getElementById(id); }
+  function show(id, on) { $(id).style.display = on ? '' : 'none'; }
+  function param(name) {
+    var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search);
+    return m ? m[1] : '';
+  }
+  function getId() {
+    var m = /\/tv\/(\d+)/.exec(location.pathname);
+    return m ? m[1] : /^\d+$/.test(param('m')) ? param('m') : null;
+  }
+  function get(url, done) {       // done(answer or null, status)
+    var x = new XMLHttpRequest(), over = false;
+    function end() {
+      if (over) return;
+      over = true;
+      var d = null;
+      if (x.status === 200) { try { d = JSON.parse(x.responseText); } catch (e) { /* not JSON: no answer */ } }
+      done(d, x.status);
+    }
+    x.open('GET', url);
+    x.timeout = 15000;
+    x.onload = x.onerror = x.ontimeout = end;
+    x.send();
   }
 
-  function scoreColor(v) {
-    if (v >= 7.5) return '#22c55e';
-    if (v >= 6)   return '#eab308';
-    if (v >= 4)   return '#f97316';
-    return '#ef4444';
+  function note(title, text, again) {
+    $('noteTitle').textContent = title;
+    $('noteText').textContent = text;
+    if (again) { $('noteBtn').textContent = 'Try again'; $('noteBtn').href = location.href; }
+    show('stage', false); show('note', true); show('noteBtn', true);
   }
 
   // The FindFilm score: 50% IMDb, 25% RT, 25% Metacritic (FFScore in /assets/score.js).
+  var SOURCES = [['imdb', 'IMDb', 0.5, 1], ['rt', 'Rotten Tomatoes', 0.25, 10], ['mc', 'Metacritic', 0.25, 10]];
   function unifiedRating(r) {
-    var srcs = [];
-    if (r.imdb > 0) srcs.push({ v: r.imdb,    w: 0.5 });
-    if (r.rt   > 0) srcs.push({ v: r.rt / 10, w: 0.25 });
-    if (r.mc   > 0) srcs.push({ v: r.mc / 10, w: 0.25 });
-    if (!srcs.length) return r.tmdb > 0 ? r.tmdb : null;
-    var tw = srcs.reduce(function (s, x) { return s + x.w; }, 0);
-    var sv = srcs.reduce(function (s, x) { return s + x.v * x.w; }, 0);
-    return sv / tw;
+    var sum = 0, weight = 0, i, s;
+    for (i = 0; i < SOURCES.length; i++) {
+      s = SOURCES[i];
+      if (r[s[0]] > 0) { sum += r[s[0]] / s[3] * s[2]; weight += s[2]; }
+    }
+    return weight ? sum / weight : null;
+  }
+  function ratingsFrom(od) {
+    var r = { imdb: 0, rt: 0, mc: 0 }, list = (od && od.Ratings) || [], i;
+    if (!od) return r;
+    r.imdb = parseFloat(od.imdbRating) || 0;
+    r.mc = parseInt(od.Metascore, 10) || 0;
+    for (i = 0; i < list.length; i++) if (list[i].Source === 'Rotten Tomatoes') r.rt = parseInt(list[i].Value, 10) || 0;
+    return r;
   }
 
-  function showError() {
-    document.getElementById('loader').style.display = 'none';
-    var st = document.querySelectorAll('#stage'); st.forEach(function (n) { n.style.display = 'none'; });
-    document.getElementById('errbox').style.display = 'block';
+  function add(parent, tag, text, cls) {
+    var e = document.createElement(tag);
+    if (text) e.textContent = text;
+    if (cls) e.className = cls;
+    parent.appendChild(e);
+    return e;
   }
 
-  function esc(s) { return String(s == null ? '' : s).replace(/[<>&"]/g, function (c) { return ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]; }); }
-
-  async function main() {
-    var id = getMovieId();
-    if (!id) return showError();
-
-    var detail;
-    try {
-      var res = await fetch('/api/tmdb/movie/' + id + '?append_to_response=videos,external_ids&language=en-US');
-      if (!res.ok) throw new Error('tmdb ' + res.status);
-      detail = await res.json();
-    } catch (e) {
-      console.warn('[tv] detail fetch failed:', e.message);
-      return showError();
+  function showScore(r, tmdb) {
+    var u = unifiedRating(r), own = u !== null, have = [], i, s, row, bar;
+    if (!own) u = tmdb > 0 ? tmdb : null;
+    if (u === null) return;
+    $('uNum').textContent = u.toFixed(1);
+    $('uNum').className = Number(u.toFixed(1)) >= 8 ? 'top' : '';
+    $('bars').innerHTML = '';
+    for (i = 0; i < SOURCES.length; i++) {
+      s = SOURCES[i];
+      if (!(r[s[0]] > 0)) continue;
+      have.push(s[1]);
+      row = add($('bars'), 'div', '', 'bar');
+      add(row, 'span', s[1]);
+      bar = add(row, 'div', '', s[2] === 0.5 ? 'half' : '');
+      add(bar, 'b').style.width = r[s[0]] * (s[3] === 1 ? 10 : 1) + '%';
+      add(row, 'em', s[0] === 'imdb' ? r.imdb.toFixed(1) : r[s[0]] + (s[0] === 'rt' ? '%' : ''));
     }
-
-    // OMDb for IMDb/RT/Metacritic (best-effort).
-    var ratings = { imdb: 0, imdbV: 0, rt: 0, mc: 0, tmdb: detail.vote_average || 0 };
-    if (detail.imdb_id) {
-      try {
-        var or = await fetch('/api/omdb?i=' + detail.imdb_id);
-        if (or.ok) {
-          var od = await or.json();
-          var iv = parseFloat(od.imdbRating);
-          if (!isNaN(iv) && iv > 0) { ratings.imdb = iv; ratings.imdbV = parseInt((od.imdbVotes || '0').replace(/,/g, '')) || 1000; }
-          (od.Ratings || []).forEach(function (x) {
-            if (x.Source === 'Rotten Tomatoes') { var rt = parseInt(x.Value); if (!isNaN(rt)) ratings.rt = rt; }
-          });
-          var mc = parseInt(od.Metascore);
-          if (!isNaN(mc) && mc > 0) ratings.mc = mc;
-        }
-      } catch (e) { /* OMDb optional */ }
-    }
-
-    render(detail, ratings);
+    $('uLbl').textContent = !own ? 'TMDB audience score' : have.length === 1 ? 'Only ' + have[0] + ' has rated this so far' : 'FindFilm score';
+    show('score', true);
+    show('omdb', own);
   }
 
-  function render(d, r) {
-    // Backdrop
-    var bg = document.getElementById('bg');
-    var backdrop = d.backdrop_path ? (TIMG_ORIG + d.backdrop_path) : (d.poster_path ? TIMG_W1280 + d.poster_path : null);
-    if (backdrop) {
-      var img = new Image();
-      img.onload = function () { bg.style.backgroundImage = 'url("' + backdrop + '")'; bg.classList.add('ready'); };
-      img.onerror = function () { if (d.poster_path) { bg.style.backgroundImage = 'url("' + TIMG_W1280 + d.poster_path + '")'; bg.classList.add('ready'); } };
-      img.src = backdrop;
+  function pickTrailer(d) {
+    var list = (d.videos && d.videos.results) || [], any = null, teaser = null, i, v;
+    for (i = 0; i < list.length; i++) {
+      v = list[i];
+      if (v.site !== 'YouTube') continue;
+      if (v.type === 'Trailer') return v;
+      if (v.type === 'Teaser' && !teaser) teaser = v;
+      if (!any) any = v;
     }
-
-    // Title + meta
-    document.getElementById('title').textContent = d.title || d.original_title || 'Untitled';
-    var year = (d.release_date || '').slice(0, 4);
-    var genres = (d.genres || []).slice(0, 3).map(function (g) { return g.name; }).join(' · ');
-    document.getElementById('sub').textContent = [year, genres, d.runtime ? d.runtime + ' min' : ''].filter(Boolean).join('   •   ');
-
-    // Unified rating
-    var u = unifiedRating(r);
-    if (u != null) {
-      var col = scoreColor(u);
-      var uni = document.getElementById('unified');
-      uni.style.setProperty('--score-color', col);
-      document.getElementById('uNum').textContent = u.toFixed(1);
-      uni.style.display = 'flex';
-    }
-
-    // Source chips
-    var chips = [];
-    if (r.imdb > 0) chips.push('<div class="src-chip"><span>IMDb</span> ' + r.imdb.toFixed(1) + '</div>');
-    if (r.rt   > 0) chips.push('<div class="src-chip"><span>RT</span> ' + r.rt + '%</div>');
-    if (r.mc   > 0) chips.push('<div class="src-chip"><span>Metacritic</span> ' + r.mc + '</div>');
-    document.getElementById('srcChips').innerHTML = chips.join('');
-
-    // Overview
-    document.getElementById('overview').textContent = d.overview || '';
-
-    // Trailer (autoplay, muted to satisfy autoplay policies; TV remote can unmute)
-    var vids = (d.videos && d.videos.results) || [];
-    var trl = vids.find(function (v) { return v.site === 'YouTube' && v.type === 'Trailer'; })
-           || vids.find(function (v) { return v.site === 'YouTube' && v.type === 'Teaser'; })
-           || vids.find(function (v) { return v.site === 'YouTube'; });
-    var player = document.getElementById('player');
-    if (trl) {
-      var src = 'https://www.youtube.com/embed/' + trl.key +
-        '?autoplay=1&mute=1&controls=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3';
-      var f = document.createElement('iframe');
-      f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
-      f.setAttribute('allowfullscreen', '');
-      f.setAttribute('title', 'Trailer');
-      f.src = src;
-      player.appendChild(f);
-    } else {
-      document.getElementById('noTrailer').style.display = 'flex';
-    }
-
-    document.getElementById('loader').style.display = 'none';
-    document.querySelector('#stage').style.display = 'flex';
-    document.title = (d.title || 'FindFilm') + ' — FindFilm.ai TV';
+    return teaser || any;
   }
 
-  main();
+  function render(d) {
+    var title = d.title || d.name || d.original_title || d.original_name || 'Untitled';
+    var year = (d.release_date || d.first_air_date || '').slice(0, 4), genres = [], still = d.backdrop_path || d.poster_path, i, t, f;
+    document.title = title + ' | FindFilm.ai';
+    $('title').textContent = title;
+    $('title').className = title.length > 32 ? 'long' : title.length > 13 || /\S{12}/.test(title) ? 'mid' : '';
+    if (year) add($('sub'), 'span', year, 'n');
+    if (d.runtime) add($('sub'), 'span', (d.runtime >= 60 ? Math.floor(d.runtime / 60) + 'h ' : '') + (d.runtime % 60 ? d.runtime % 60 + 'm' : ''), 'n');
+    for (i = 0; d.genres && i < d.genres.length && i < 3; i++) genres.push(d.genres[i].name);
+    if (genres.length) add($('sub'), 'span', genres.join(', '));
+    $('overview').textContent = d.overview || '';
+    if (still) still = $('bg').style.backgroundImage = 'url("' + IMG + still + '")';
+
+    show('note', false); show('stage', true);
+
+    t = pickTrailer(d);
+    if (!t) { if (still) $('player').style.backgroundImage = still; show('noTrailer', true); return; }
+    f = document.createElement('iframe');
+    f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+    f.setAttribute('allowfullscreen', '');
+    f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    f.setAttribute('title', 'Trailer');
+    f.src = 'https://www.youtube.com/embed/' + encodeURIComponent(t.key) +
+      '?autoplay=1&mute=1&controls=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3';
+    $('player').appendChild(f);
+  }
+
+  var id = getId(), type = param('type') === 'tv' ? 'tv' : 'movie';
+  var MISSING = 'This link doesn’t lead to a film. Open the film on FindFilm.ai and send it to the TV again.';
+  if (!id) { note('Nothing to play', MISSING); return; }
+  get('/api/tmdb/' + type + '/' + id + '?append_to_response=videos,external_ids&language=en-US', function (d, status) {
+    if (!d || !d.id) {
+      if (status === 404) note('Nothing to play', MISSING);
+      else note('The film didn’t load', 'We couldn’t reach the server. Check the TV’s connection and try again.', true);
+      return;
+    }
+    var imdb = d.imdb_id || (d.external_ids && d.external_ids.imdb_id), drawn = false;
+    function draw() { if (!drawn) { drawn = true; render(d); } }
+    if (!imdb) { showScore({}, d.vote_average); draw(); return; }
+    setTimeout(draw, RATINGS_WAIT_MS);
+    get('/api/omdb?i=' + imdb, function (od) { showScore(ratingsFrom(od), d.vote_average); draw(); });
+  });
 })();
 </script>
 </body>

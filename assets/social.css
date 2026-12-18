@@ -1,139 +1,103 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Social links + mascot — SHARED by / (Classic, index.html) and /cinematic/.
+   Social links + mascot: SHARED by / (Classic, index.html) and /cinematic/.
    Behaviour: /assets/social.js. Both pages carry the same markup (and the
    same <svg> sprite: #ffs-i-tt, #ffs-i-yt); text uses the page's own i18n
    (data-i18n="social.watchOn", from the shared /assets/i18n.js).
 
-     .ffs          "Watch FindFilm on [TikTok] [YouTube Shorts]" strip
-       --hero        in the hero, under the search (both layouts)
-       --feed        Classic phones only: after the first feed row
-       --desk        hidden on phones (Classic's hero strip, whose twin is --feed)
-     .ffm          the mascot peeking from the bottom-right corner
-                   (computers only, once the hero strip has scrolled away)
-     .ffs-band     footer band: the mascot, full size, and large buttons
+     .ffs-links    "[TikTok] [YouTube Shorts]", the buttons in .ffm and .ffs-band
+     .ffm          the mascot peeking from the bottom corner (computers only, once
+                   the hero has scrolled away, and only where nothing is under it)
+     .ffs-band     footer band: the mascot and the two buttons
      .ffb          the mascot's moods during AI searches (think, idea,
                    success, confused): Classic's AI panel, Cinematic's
                    results heading, and the corner mascot
      .ffw          a first visit's welcome tip, under the AI search
-     .trb          the mascot reacting to a trailer as it plays (FFBot.watch)
+     .trb          the mascot reacting to a trailer as it plays (FFBot.watch):
+                   a strip under the player, never over it
      .ffm.is-egg   the corner mascot's easter egg (five quick clicks)
      .ffp          Classic: the mascot peeking over "Your Taste DNA" (computers)
 
-   Fonts and colours are inherited, so the strip reads as part of each layout.
+   The mascot's artwork keeps its own violet. Everything around it is built from
+   the tokens in /assets/ff-ui.css, linked before this file.
    Both pages link this file as ?v=<hash> (the service worker serves /assets/*
-   stale-while-revalidate): after editing it or social.js, bump ?v= in BOTH.
+   stale-while-revalidate): after editing it or social.js, run
+   node tools/hash-assets.mjs.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ── Brand buttons ───────────────────────────────────────────────────────── */
+/* ── Brand buttons: .fx-btn's look; only the marks carry the brands' colours ── */
 .ffs-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ffs-btn {
-  position: relative; display: inline-flex; align-items: center; gap: 8px;
-  box-sizing: border-box; height: 36px; margin: 0; padding: 0 14px 0 11px;
-  border: 1px solid rgba(255,255,255,0.12); border-radius: 999px;
-  background: rgba(255,255,255,0.06); color: #fff;
-  font-size: 13.5px; font-weight: 600; line-height: 1; letter-spacing: -0.005em;
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  box-sizing: border-box; min-height: 44px; margin: 0; padding: 0 16px;
+  border: 1px solid var(--ff-line-2); border-radius: var(--ff-r); background: transparent;
+  color: var(--ff-ink); font: 500 14.5px/1.2 var(--ff-ui); letter-spacing: 0;
   white-space: nowrap; text-decoration: none;
-  transition: transform 0.25s cubic-bezier(.22,1,.36,1), background-color 0.2s, border-color 0.2s, box-shadow 0.25s;
+  transition: background-color var(--ff-fast), border-color var(--ff-fast), transform var(--ff-fast);
 }
-.ffs-btn svg { display: block; flex-shrink: 0; width: 18px; height: 18px; }
-.ffs-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ffs-btn svg { display: block; flex-shrink: 0; width: 19px; height: 19px; }
+.ffs-btn:active { transform: scale(0.98); }
+.ffs-btn:focus-visible { outline: 2px solid var(--ff-lamp); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) {
-  .ffs-btn:hover { transform: translateY(-2px); background: rgba(255,255,255,0.1); text-decoration: none; }
-  /* Each brand glows in its own colours: TikTok's cyan + red, YouTube's red. */
-  .ffs-tt:hover { border-color: rgba(255,255,255,0.28); box-shadow: -4px 6px 22px -8px rgba(37,244,238,0.65), 4px 6px 22px -8px rgba(254,44,85,0.65); }
-  .ffs-yt:hover { border-color: rgba(255,60,60,0.55); box-shadow: 0 6px 22px -6px rgba(255,0,0,0.55); }
-}
-@media (hover: none) {
-  .ffs-btn:active { transform: scale(0.95); background: rgba(255,255,255,0.12); transition-duration: 0.06s; }
+  .ffs-btn:hover { background: var(--ff-raised); border-color: var(--ff-line-3); color: var(--ff-ink); text-decoration: none; }
 }
 
-/* ── Strip ───────────────────────────────────────────────────────────────── */
-.ffs {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 12px;
-  box-sizing: border-box; margin: 0;
-}
-.ffs-label { font-size: 13.5px; font-weight: 500; color: rgba(255,255,255,0.62); }
-.ffs-bot { display: none; width: 34px; height: 58px; object-fit: contain; object-position: center bottom; }
-.ffs--feed { display: none; }
-
-/* Phones: a small card — the mascot, then the label over the two buttons. */
-@media (max-width: 768px) {
-  .ffs {
-    display: grid; grid-template-columns: 34px auto; grid-template-areas: "bot label" "bot links";
-    justify-content: start; align-items: center; gap: 6px 12px;
-  }
-  .ffs-bot { display: block; grid-area: bot; }
-  .ffs-label { grid-area: label; font-size: 13px; text-align: start; }   /* Cinematic's hero centres its text */
-  .ffs-links { grid-area: links; }
-  .ffs-btn { height: 34px; font-size: 13px; padding: 0 12px 0 10px; }
-  .ffs-btn svg { width: 17px; height: 17px; }
-  .ffs--feed {
-    margin: 2px 18px 22px; padding: 12px 14px;
-    border: 1px solid rgba(255,255,255,0.07); border-radius: 16px;
-    background: linear-gradient(135deg, rgba(139,92,246,0.10), rgba(6,182,212,0.06));
-  }
-}
+.ffs-label { font: 400 14.5px/1.3 var(--ff-ui); color: var(--ff-ink-2); }
 
 /* ── Corner mascot (computers) ───────────────────────────────────────────── */
+/* Up only while nothing is under it: social.js looks at what it would stand on
+   (cards, controls, text, the footer, an open layer) and tucks it away. */
 .ffm { display: none; }
-@media (min-width: 1024px) and (hover: hover) {
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   .ffm {
-    --ffm-h: 132px;      /* the mascot's height (ff-bot.webp is 186×320: 77px wide here) */
-    --ffm-peek: 70px;    /* how much shows while peeking: the head and its 3D glasses */
-    display: block; position: fixed; right: 28px; bottom: 0; z-index: 60;
-    transform: translateY(calc(var(--ffm-h) + 24px)); visibility: hidden;
-    transition: transform 0.55s cubic-bezier(.22,1,.36,1), visibility 0s linear 0.55s;
+    --ffm-h: 112px;      /* the mascot's height (ff-bot.webp is 186×320: 65px wide here) */
+    --ffm-peek: 60px;    /* how much shows while peeking: the head and its 3D glasses */
+    display: block; position: fixed; inset-inline-end: 16px; bottom: 0; z-index: 60;
+    transform: translateY(calc(var(--ffm-h) + 16px)); visibility: hidden;
+    transition: transform var(--ff-slow) var(--ff-ease), visibility 0s linear var(--ff-slow);
   }
   .ffm.is-in {
     transform: translateY(calc(var(--ffm-h) - var(--ffm-peek))); visibility: visible;
-    transition: transform 0.55s cubic-bezier(.22,1,.36,1), visibility 0s;
+    transition: transform var(--ff-slow) var(--ff-ease), visibility 0s;
   }
   .ffm.is-in:hover, .ffm.is-in.is-open, .ffm.is-in:focus-within { transform: none; }
   .ffm-bot {
     display: block; height: var(--ffm-h); margin: 0; padding: 0; border: 0; background: none;
     cursor: pointer; -webkit-tap-highlight-color: transparent;
   }
-  .ffm-bot img {
-    display: block; height: 100%; width: auto; max-width: 150px; object-fit: contain;
-    filter: drop-shadow(0 10px 24px rgba(0,0,0,0.55));
-    animation: ffm-bob 3.4s ease-in-out infinite;
-  }
-  .ffm-bot:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 12px; }
-  @keyframes ffm-bob { 50% { transform: translateY(-5px) rotate(-1.5deg); } }
+  .ffm-bot img { display: block; height: 100%; width: auto; max-width: 150px; object-fit: contain; }
+  .ffm-bot:focus-visible { outline: 2px solid var(--ff-lamp); outline-offset: 2px; border-radius: var(--ff-r); }
 
   /* Speech bubble, above the mascot; it overlaps the mascot's top a little so
      moving the pointer from one to the other never drops the hover. */
   .ffm-bubble {
-    position: absolute; right: 0; bottom: calc(100% - 10px); width: 236px; box-sizing: border-box;
-    padding: 14px 14px 14px; border-radius: 18px;
-    background: rgba(18,18,22,0.94); border: 1px solid rgba(255,255,255,0.1);
-    box-shadow: 0 20px 50px -12px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.06);
-    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
-    opacity: 0; transform: translateY(8px) scale(0.96); transform-origin: 85% 100%;
+    position: absolute; inset-inline-end: 0; bottom: calc(100% - 8px); width: 232px; box-sizing: border-box;
+    padding: 14px; border: 1px solid var(--ff-line-2); border-radius: var(--ff-r-bar);
+    background: var(--ff-raised); box-shadow: 0 12px 32px var(--ff-scrim); text-align: start;
+    opacity: 0; transform: translateY(6px);
     visibility: hidden; pointer-events: none;
-    transition: opacity 0.2s, transform 0.3s cubic-bezier(.22,1,.36,1), visibility 0s linear 0.3s;
+    transition: opacity var(--ff-fast), transform var(--ff-fast) var(--ff-ease), visibility 0s linear var(--ff-fast);
   }
-  .ffm-bubble::after {   /* tail, pointing down at the mascot */
-    content: ""; position: absolute; right: 31px; bottom: -7px; width: 14px; height: 14px;   /* over the mascot's head */
-    background: rgb(18,18,22); border: solid rgba(255,255,255,0.1); border-width: 0 1px 1px 0;
+  .ffm-bubble::after {   /* tail, pointing down at the mascot's head */
+    content: ""; position: absolute; inset-inline-end: 26px; bottom: -6px; width: 10px; height: 10px;
+    background: var(--ff-raised); border: solid var(--ff-line-2); border-width: 0 1px 1px 0;
     transform: rotate(45deg);
   }
   .ffm.is-in:hover .ffm-bubble, .ffm.is-in.is-open .ffm-bubble, .ffm.is-in:focus-within .ffm-bubble {
     opacity: 1; transform: none; visibility: visible; pointer-events: auto;
-    transition: opacity 0.2s, transform 0.3s cubic-bezier(.22,1,.36,1), visibility 0s;
+    transition: opacity var(--ff-fast), transform var(--ff-fast) var(--ff-ease), visibility 0s;
   }
-  .ffm-bubble .ffs-label { display: block; margin: 0 30px 12px 2px; font-size: 13.5px; font-weight: 600; color: #fff; }
+  .ffm-bubble .ffs-label { display: block; margin: 3px 0 14px; padding-inline-end: 34px; font-weight: 500; color: var(--ff-ink); }
   .ffm-bubble .ffs-links { flex-direction: column; align-items: stretch; }
-  .ffm-bubble .ffs-btn { height: 40px; }
+  .ffm-bubble .ffs-btn { justify-content: flex-start; min-height: 40px; }
   .ffm-close {
-    position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; margin: 0; padding: 0;
-    display: grid; place-items: center; border: 0; border-radius: 999px;
-    background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.7); cursor: pointer;
-    transition: background-color 0.2s, color 0.2s;
+    position: absolute; top: 6px; inset-inline-end: 6px; width: 34px; height: 34px; margin: 0; padding: 0;
+    display: grid; place-items: center; border: 0; border-radius: var(--ff-r);
+    background: transparent; color: var(--ff-ink-2); cursor: pointer;
+    transition: background-color var(--ff-fast), color var(--ff-fast);
   }
-  .ffm-close:hover { background: rgba(255,255,255,0.14); color: #fff; }
-  .ffm-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-  .ffm.is-gone { transform: translateY(calc(var(--ffm-h) + 24px)) !important; }
+  .ffm-close:hover { background: var(--ff-fill-2); color: var(--ff-ink); }
+  .ffm-close:focus-visible { outline: 2px solid var(--ff-lamp); outline-offset: 2px; }
+  .ffm.is-gone { transform: translateY(calc(var(--ffm-h) + 16px)) !important; }
   .ffm.is-gone .ffm-bubble { opacity: 0 !important; visibility: hidden !important; }
 
   /* Easter egg (five quick clicks, social.js): all the way up, the bubble out of
@@ -155,63 +119,65 @@
    Placed by script in page coordinates, just under the AI search, its tail
    (--ffw-tail from the tip's left edge) at the field's start. On phones that's
    over Classic's sticky Movies / TV / Filters bar: same z-index (99), later in
-   the document, so the tip is on top — under Classic's header (100). It goes as
+   the document, so the tip is on top, under Classic's header (100). It goes as
    soon as the page scrolls, so no sticky bar ever slides under it. */
 .ffw {
-  position: absolute; z-index: 99; box-sizing: border-box; width: min(330px, calc(100vw - 32px));
-  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 12px;
-  padding-block: 14px; padding-inline: 12px 40px;
-  border-radius: 18px; background: rgba(18,18,22,0.96); border: 1px solid rgba(255,255,255,0.1);
-  box-shadow: 0 20px 50px -12px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.06);
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
-  color: #fff; text-align: start;
-  opacity: 0; transform: translateY(6px) scale(0.97); transform-origin: var(--ffw-tail, 40px) 0;
-  transition: opacity 0.25s, transform 0.35s cubic-bezier(.22,1,.36,1);
+  position: absolute; z-index: 99; box-sizing: border-box; width: min(340px, calc(100vw - 32px));
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px 14px;
+  padding-block: 14px; padding-inline: 14px 46px;
+  border: 1px solid var(--ff-line-2); border-radius: var(--ff-r-bar); background: var(--ff-raised);
+  box-shadow: 0 12px 32px var(--ff-scrim);
+  color: var(--ff-ink); text-align: start;
+  opacity: 0; transform: translateY(6px);
+  transition: opacity var(--ff-fast), transform var(--ff-slow) var(--ff-ease);
 }
 .ffw.is-in { opacity: 1; transform: none; }
-.ffw.is-out { opacity: 0; transform: translateY(4px); transition-duration: 0.2s; }
+.ffw.is-out { opacity: 0; transform: translateY(4px); }
 .ffw::before {   /* tail, pointing up at the search */
-  content: ""; position: absolute; top: -7px; left: calc(var(--ffw-tail, 40px) - 7px); width: 14px; height: 14px;
-  background: rgb(18,18,22); border: solid rgba(255,255,255,0.1); border-width: 1px 0 0 1px;
+  content: ""; position: absolute; top: -6px; left: calc(var(--ffw-tail, 40px) - 5px); width: 10px; height: 10px;
+  background: var(--ff-raised); border: solid var(--ff-line-2); border-width: 1px 0 0 1px;
   transform: rotate(45deg);
 }
 .ffw-bot { grid-row: span 2; height: 56px; align-self: end; }
-.ffw-text { margin: 0; font-size: 13.5px; font-weight: 500; line-height: 1.4; color: rgba(255,255,255,0.92); }
+.ffw-text { margin: 0; font: 400 14px/1.45 var(--ff-ui); color: var(--ff-ink); }
 .ffw-try {
-  justify-self: start; height: 32px; margin: 0; padding: 0 14px; border: 0; border-radius: 999px;
-  background: linear-gradient(135deg, #8b5cf6, #6366f1); color: #fff;
-  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
-  transition: filter 0.2s, transform 0.2s;
+  justify-self: start; min-height: 36px; margin: 0; padding: 0 14px;
+  border: 1px solid var(--ff-line-3); border-radius: var(--ff-r); background: transparent; color: var(--ff-ink);
+  font: 500 13.5px/1.2 var(--ff-ui); cursor: pointer;
+  transition: background-color var(--ff-fast), border-color var(--ff-fast);
 }
-.ffw-try:hover { filter: brightness(1.12); transform: translateY(-1px); }
 .ffw-close {
-  position: absolute; top: 8px; inset-inline-end: 8px; width: 28px; height: 28px; margin: 0; padding: 0;
-  display: grid; place-items: center; border: 0; border-radius: 999px;
-  background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.7); cursor: pointer;
-  transition: background-color 0.2s, color 0.2s;
+  position: absolute; top: 4px; inset-inline-end: 4px; width: 36px; height: 36px; margin: 0; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: var(--ff-r);
+  background: transparent; color: var(--ff-ink-2); cursor: pointer;
+  transition: background-color var(--ff-fast), color var(--ff-fast);
 }
-.ffw-close:hover { background: rgba(255,255,255,0.14); color: #fff; }
-.ffw-try:focus-visible, .ffw-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .ffw-try:hover { background: var(--ff-fill-2); border-color: var(--ff-ink-2); }
+  .ffw-close:hover { background: var(--ff-fill-2); color: var(--ff-ink); }
+}
+@media (pointer: coarse) {
+  .ffw-try { min-height: 44px; }
+  .ffw-close { top: 2px; inset-inline-end: 2px; width: 44px; height: 44px; }
+}
+.ffw-try:focus-visible, .ffw-close:focus-visible { outline: 2px solid var(--ff-lamp); outline-offset: 2px; }
 
 /* ── Footer band ─────────────────────────────────────────────────────────── */
+/* Two hairlines, the mascot standing on the lower one, a line of text, two buttons. */
 .ffs-band {
-  position: relative; display: flex; align-items: center; justify-content: center; gap: 28px;
-  box-sizing: border-box; max-width: 1160px; margin: 48px auto 0; padding: 28px 32px;
-  border: 1px solid rgba(255,255,255,0.07); border-radius: 24px; overflow: hidden;
-  background:
-    radial-gradient(ellipse 60% 120% at 12% 100%, rgba(139,92,246,0.20), transparent 70%),
-    radial-gradient(ellipse 50% 120% at 90% 0%, rgba(6,182,212,0.12), transparent 70%),
-    rgba(255,255,255,0.02);
+  position: relative; display: flex; align-items: flex-end; gap: 28px; overflow: hidden;
+  box-sizing: border-box; max-width: 1160px; margin: 56px auto 0; padding: 20px 8px 0;
+  border-block: 1px solid var(--ff-line);
 }
-/* Taller than the band's content box: it rises from the band's bottom edge (overflow: hidden cuts its base). */
-.ffs-band-bot { display: block; flex-shrink: 0; height: 180px; width: auto; object-fit: contain; margin: -10px 0 -36px; }
-.ffs-band-title { margin: 0 0 14px; font-size: clamp(1.25rem, 2.2vw, 1.6rem); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; color: #fff; }
-.ffs-band .ffs-btn { height: 46px; padding: 0 20px 0 16px; gap: 10px; font-size: 15px; }
-.ffs-band .ffs-btn svg { width: 22px; height: 22px; }
+.ffs-band-bot { display: block; flex-shrink: 0; height: 128px; width: auto; object-fit: contain; margin: 0; }
+.ffs-band-body { flex: 1; min-width: 0; align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; padding-bottom: 20px; }   /* reads as one line: "Watch FindFilm on [TikTok] [YouTube Shorts]" */
+.ffs-band-title { margin: 0; font: 500 clamp(25px, 2.4vw, 34px)/1.1 var(--ff-display); letter-spacing: -0.005em; color: var(--ff-ink); text-wrap: balance; }
+html[lang^="zh"] .ffs-band-title, html[lang="ar"] .ffs-band-title { line-height: 1.3; }
+@media (max-width: 1200px) { .ffs-band { margin-inline: 20px; } }
 @media (max-width: 768px) {
-  .ffs-band { flex-direction: column; gap: 6px; margin: 36px 14px 0; padding: 22px 18px 24px; text-align: center; }
-  .ffs-band-bot { height: 140px; margin: -6px 0 0; }
-  .ffs-band .ffs-links { justify-content: center; }
+  .ffs-band { gap: 16px; margin: 40px 16px 0; padding: 18px 0 0; }
+  .ffs-band-bot { height: 104px; }
+  .ffs-band-body { flex-direction: column; align-items: flex-start; justify-content: center; gap: 14px; padding-bottom: 18px; }
 }
 
 /* ── Moods: the mascot reacts to the AI (FFBot in social.js) ───────────────
@@ -255,19 +221,17 @@ html.ffr-on .ffb-r { background-image: url("/assets/ff-bot-reactions.webp?v=5d7e
 .ffb-r[data-m="hyped"]    { background-position: 100% 0; }
 .ffb[data-mood]:not([data-mood="idle"]) > .ffb-idle { opacity: 0; }
 .ffb[data-mood="think"]    > [data-m="think"]    { opacity: 1; animation: ffb-think 1.8s ease-in-out infinite; }
-.ffb[data-mood="idea"]     > [data-m="idea"]     { opacity: 1; animation: ffb-pop 0.45s cubic-bezier(.34,1.56,.64,1) both, ffb-glow 1.4s ease-in-out 0.45s infinite; }
-.ffb[data-mood="success"]  > [data-m="success"]  { opacity: 1; animation: ffb-bounce 0.7s cubic-bezier(.22,1,.36,1) both, ffb-twinkle 1.2s ease-in-out 0.7s infinite; }
-.ffb[data-mood="confused"] > [data-m="confused"] { opacity: 1; animation: ffb-shrug 3.2s ease-in-out 0.15s infinite; }
-/* Thinking: a gentle rock on the feet. Idea: a pop, then the bulb glows.
-   Success: a bounce-in, then sparkle. Confused: a slow shrug-and-dip, then a pause. */
+.ffb[data-mood="idea"]     > [data-m="idea"]     { opacity: 1; animation: ffb-pop 0.45s cubic-bezier(.34,1.56,.64,1) both; }
+.ffb[data-mood="success"]  > [data-m="success"]  { opacity: 1; animation: ffb-bounce 0.7s cubic-bezier(.22,1,.36,1) both; }
+.ffb[data-mood="confused"] > [data-m="confused"] { opacity: 1; animation: ffb-shrug 3.2s ease-in-out 0.15s 2; }
+/* Thinking: a gentle rock on the feet, for as long as the search runs. Idea: a
+   pop. Success: a bounce-in. Confused: a slow shrug-and-dip, twice. */
 @keyframes ffb-think   { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-3%); } }
 @keyframes ffb-pop     { 0% { transform: scale(0.86); } 55% { transform: scale(1.07); } 100% { transform: none; } }
-@keyframes ffb-glow    { 50% { filter: brightness(1.12); } }   /* the bulb's own glow is in the art */
 @keyframes ffb-bounce  { 0% { transform: translateY(14%) scale(0.9); } 45% { transform: translateY(-9%) scale(1.04); } 70% { transform: translateY(2%) scale(0.99); } 100% { transform: none; } }
-@keyframes ffb-twinkle { 50% { filter: brightness(1.16) saturate(1.2); } }
 @keyframes ffb-shrug   { 0%, 60%, 100% { transform: none; } 18% { transform: translateY(3%) rotate(-4deg); } 36% { transform: translateY(1%) rotate(3deg); } }
 
-/* Sizes per spot. The corner's host is its button (.ffm-bot, 132px). */
+/* Sizes per spot. The corner's host is its button (.ffm-bot, 112px). */
 .ffb--panel { height: 56px; }             /* Classic: the AI results panel's header */
 .ffb--empty { height: 120px; }            /* Classic: the panel's "nothing found" screen (was 🍿) */
 .ffb--head  { height: 60px; }             /* Cinematic: beside the results heading */
@@ -276,34 +240,37 @@ html.ffr-on .ffb-r { background-image: url("/assets/ff-bot-reactions.webp?v=5d7e
   .ffb--head  { height: 48px; }
 }
 /* The corner mascot shows more of itself while it has something to say. */
-@media (min-width: 1024px) and (hover: hover) {
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   .ffm-bot.ffb { position: relative; }
-  .ffm.is-in:where([data-mood]:not([data-mood="idle"])) { transform: translateY(calc(var(--ffm-h) - 104px)); }
-  .ffm-bot[data-mood]:not([data-mood="idle"]) > .ffb-idle { animation: none; }
+  .ffm.is-in:where([data-mood]:not([data-mood="idle"])) { transform: translateY(calc(var(--ffm-h) - 90px)); }
 }
 
 /* ── Trailer reactions (FFBot.watch in social.js) ───────────────────────────
-   FF Bot watches a trailer with you from the player's bottom-left corner,
-   like a streamer's facecam. Script puts .trb in the iframe's parent, which
-   must clip it (Cinematic's .qv-hero, Classic's .trailer-wrap): it waits
-   below the edge, rises in when playback starts, and ducks back down while
-   paused and after its cheer at the end, when YouTube's controls stay up
-   (its time and progress bar sit ~75px up, too high to hop over). Clicks go
-   through it to the controls.
+   FF Bot watches a trailer with you from a strip under the player. YouTube
+   allows nothing in front of any part of its player, so the strip is a box of
+   its own below it (social.js puts it there, and won't show it if it would
+   touch the player), and it clips: no jump can reach the video. It takes no
+   room until playback starts; then the mascot rises in at the reading start and
+   stands on the strip's hairline. While paused, and after its cheer at the
+   end, it stands still.
    .trb-bot is an .ffb host (the mood layers above); data-rx is the reaction,
    which picks its pose (data-mood, by script) and its movement (below).
    The pose layers' own animations are off: the reaction moves the whole bot. */
-.trb {
-  position: absolute; z-index: 2; left: 3%; bottom: 0;
-  height: 30%; min-height: 56px; max-height: 140px;
-  pointer-events: none;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
-  transform: translateY(125%); opacity: 0;
-  transition: transform 0.3s cubic-bezier(.5,0,.75,0), opacity 0.2s ease 0.1s;   /* ducking: quick */
+.trb { display: none; }
+.trb.is-up {
+  display: flex; align-items: flex-end; box-sizing: border-box; height: 78px; margin: 12px 0 16px; padding: 0;
+  padding-inline-start: 12px; border-bottom: 1px solid var(--ff-line);       /* 12px: the poses' arms and popcorn reach past the host */
+  overflow: hidden; overflow: clip; contain: paint; pointer-events: none;
 }
-.trb.is-up { transform: none; opacity: 1; transition: transform 0.55s cubic-bezier(.34,1.45,.64,1), opacity 0.2s ease; }   /* rising: a bounce */
-.trb.is-up.is-away { transform: translateY(125%); opacity: 0; transition: transform 0.3s cubic-bezier(.5,0,.75,0), opacity 0.2s ease 0.1s; }
+/* The strip is as tall as the biggest jump below needs, whole frame included. A bigger one needs a taller strip. */
+/* A trailer that has been stopped takes its strip with it at once (the script follows within a quarter of a second). */
+.trailer-wrap:not(.active) + .trb { display: none; }
+/* In the film sheet the mascot stands in line with the text below it. */
+.trailer-wrap + .trb.is-up { padding-inline-start: 32px; }
+@media (max-width: 600px) { .trailer-wrap + .trb.is-up { padding-inline-start: 16px; } }
+.trb-in { height: 60px; animation: trb-rise 0.55s cubic-bezier(.34,1.45,.64,1) both; }
 .trb-bot { height: 100%; transform-origin: 50% 100%; }
+@keyframes trb-rise { from { transform: translateY(125%); } to { transform: none; } }
 .ffb.trb-bot > .ffb-m[data-m] { animation: none; }
 .trb-bot[data-mood="shocked"]  > [data-m="shocked"],
 .trb-bot[data-mood="laughing"] > [data-m="laughing"],
@@ -312,11 +279,12 @@ html.ffr-on .ffb-r { background-image: url("/assets/ff-bot-reactions.webp?v=5d7e
 .trb-bot[data-rx="watch"]   { animation: trb-bob 3.4s ease-in-out infinite; }
 .trb-bot[data-rx="curious"] { animation: ffb-think 1.8s ease-in-out infinite; }
 .trb-bot[data-rx="tense"]   { animation: trb-lean 0.7s cubic-bezier(.22,1,.36,1) both, trb-shiver 2.4s ease-in-out 0.7s infinite; }
-.trb-bot[data-rx="wow"]     { animation: ffb-pop 0.45s cubic-bezier(.34,1.56,.64,1) both, ffb-glow 1.4s ease-in-out 0.45s infinite; }
-.trb-bot[data-rx="hyped"]   { animation: trb-jump 0.9s cubic-bezier(.3,.7,.4,1) infinite, ffb-twinkle 1.2s ease-in-out infinite; }
+.trb-bot[data-rx="wow"]     { animation: ffb-pop 0.45s cubic-bezier(.34,1.56,.64,1) both; }
+.trb-bot[data-rx="hyped"]   { animation: trb-jump 0.9s cubic-bezier(.3,.7,.4,1) infinite; }
 .trb-bot[data-rx="laughing"] { animation: trb-giggle 1.1s ease-in-out infinite; }
 .trb-bot[data-rx="shocked"] { animation: trb-jolt 0.6s cubic-bezier(.2,.9,.3,1.3) both, trb-quiver 1.8s linear 0.6s infinite; }
 .trb-bot[data-rx="teary"]   { animation: trb-droop 1.2s ease both, trb-sway 4s ease-in-out 1.2s infinite; }
+.trb.is-away .trb-bot { animation: none; }
 /* Watch: a breath. Tense: leans in, then a shiver now and then. Hyped: jumps.
    Laughing: a giggle. Shocked: a jolt, then a quiver. Teary: droops and sways.
    Each loop starts from where its lead-in ends, so nothing snaps. */
@@ -325,27 +293,28 @@ html.ffr-on .ffb-r { background-image: url("/assets/ff-bot-reactions.webp?v=5d7e
 @keyframes trb-shiver { 0%, 40%, 100% { transform: translateY(-2%) scale(1.07) rotate(3deg); } 44% { transform: translateY(-2%) scale(1.07) rotate(1deg); } 48% { transform: translateY(-2%) scale(1.07) rotate(4deg); } 52% { transform: translateY(-2%) scale(1.07) rotate(2deg); } }
 @keyframes trb-jump   { 0%, 100% { transform: none; } 32% { transform: translateY(-16%) scale(1.03); } 58% { transform: translateY(0) scale(1.05, 0.93); } 74% { transform: translateY(-2%); } }
 @keyframes trb-giggle { 0%, 80%, 100% { transform: none; } 12% { transform: translateY(-3%) rotate(-5deg); } 26% { transform: rotate(4deg); } 40% { transform: translateY(-2%) rotate(-4deg); } 54% { transform: rotate(3deg); } 68% { transform: translateY(-1%) rotate(-1deg); } }
-@keyframes trb-jolt   { 0% { transform: none; } 22% { transform: translateY(-18%) scale(1.08); } 42% { transform: translateY(-4%) rotate(-6deg); } 60% { transform: rotate(5deg); } 78% { transform: rotate(-2deg); } 100% { transform: translateY(2%) scale(0.97); } }
+@keyframes trb-jolt   { 0% { transform: none; } 22% { transform: translateY(-10%) scale(1.05); } 42% { transform: translateY(-4%) rotate(-6deg); } 60% { transform: rotate(5deg); } 78% { transform: rotate(-2deg); } 100% { transform: translateY(2%) scale(0.97); } }
 @keyframes trb-quiver { 0%, 24%, 100% { transform: translateY(2%) scale(0.97); } 4%, 12%, 20% { transform: translate(-2%, 2%) scale(0.97); } 8%, 16% { transform: translate(2%, 2%) scale(0.97); } }
 @keyframes trb-droop  { to { transform: translateY(4%) rotate(-5deg) scale(0.97); } }
 @keyframes trb-sway   { 0%, 100% { transform: translateY(4%) rotate(-5deg) scale(0.97); } 50% { transform: translateY(5%) rotate(-2deg) scale(0.97); } }
 
 /* ── Peeking mascot (Classic, .ffp): over "Your Taste DNA", computers ──────
    Inside the button (hovering it lights the button; a click opens Taste DNA),
-   absolute above it in a box that clips at the button's top edge: the success
-   pose rises from behind the button and shows its head and raised hands
-   (--ffp-peek), a little more on hover. It rises the first time the button
-   is on screen (.is-in, social.js) and hops twice (.is-hop). The row's card
-   meets the sticky Movies / TV bar (z-index 99), so at rest the mascot is
-   drawn over that bar's empty right end (same z-index, later in the page);
-   once the row starts sliding under the bar it ducks (.is-ducked: z-index 98,
-   under the bar at once, and it sinks back behind the button). */
+   absolute above it in a box that ends at the button's top edge, so it can
+   never reach the button's own text: the success pose rises from behind the
+   button and shows its head and raised hands (--ffp-peek), a little more on
+   hover. It rises the first time the button is on screen (.is-in, social.js)
+   and hops twice (.is-hop), and stays down where something else is in its
+   place. If its row meets a sticky bar (z-index 99), at rest it is drawn over
+   that bar's empty end (same z-index, later in the page); once the row starts
+   sliding under the bar it ducks (.is-ducked: z-index 98, under the bar at
+   once, and it sinks back behind the button). */
 .ffp { display: none; }
-@media (min-width: 1024px) and (hover: hover) {
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   .dna-trigger { position: relative; }
   .ffp {
-    --ffp-h: 120px;    /* the frame (96×120) */
-    --ffp-peek: 78px;  /* how much shows over the button: rows 0–205 of 320, antenna to popcorn rim */
+    --ffp-h: 88px;     /* the frame (70×88) */
+    --ffp-peek: 57px;  /* how much shows over the button: rows 0–205 of 320, antenna to popcorn rim */
     display: block; position: absolute; left: 50%; bottom: calc(100% + 1px); z-index: 99;   /* + the button's border: cut at its outer edge */
     width: calc(var(--ffp-h) * 0.8); height: var(--ffp-h); translate: -50% 0;
     overflow: hidden; pointer-events: none;
@@ -358,13 +327,13 @@ html.ffr-on .ffb-r { background-image: url("/assets/ff-bot-reactions.webp?v=5d7e
     transition: translate 0.55s cubic-bezier(.34,1.5,.64,1);
   }
   .ffp.is-in .ffp-bot { translate: 0 calc(var(--ffp-h) - var(--ffp-peek)); }
-  .dna-trigger:hover .ffp.is-in .ffp-bot { translate: 0 calc(var(--ffp-h) - var(--ffp-peek) - 14px); }
+  .dna-trigger:hover .ffp.is-in .ffp-bot { translate: 0 calc(var(--ffp-h) - var(--ffp-peek) - 10px); }
   .ffp.is-in.is-ducked .ffp-bot { translate: 0 100%; transition: translate 0.3s cubic-bezier(.4,0,1,1); }
   .ffp.is-hop .ffp-bot { animation: ffp-hop 0.9s ease-out 0.5s; }
   @keyframes ffp-hop {
     0%, 44%, 80%, 100% { transform: none; }
-    22% { transform: translateY(-8px); }
-    62% { transform: translateY(-4px); }
+    22% { transform: translateY(-6px); }
+    62% { transform: translateY(-3px); }
   }
 }
 
@@ -373,14 +342,12 @@ html.ffr-on .ffb-r { background-image: url("/assets/ff-bot-reactions.webp?v=5d7e
   .ffp-bot { animation: none !important; }
   .ffp-bot { transition: opacity 0.3s ease !important; }
   .ffp:not(.is-in) .ffp-bot, .ffp.is-ducked .ffp-bot { opacity: 0; }
-  .ffm-bot img { animation: none; }
   .ffm, .ffm-bubble, .ffs-btn { transition-duration: 0.01s !important; }
   /* Moods only cross-fade (beats a page's blanket "*" reduced-motion rule by specificity). */
   .ffb-m { animation: none !important; }
   .ffb-m, .ffb-idle { transition-duration: 0.28s !important; }
-  /* Trailer reactions: poses swap, nothing moves; it appears and hops without sliding. */
-  .trb-bot { animation: none !important; }
-  .trb { transition: opacity 0.25s ease !important; }
+  /* Trailer reactions: poses swap, nothing moves. */
+  .trb-bot, .trb-in { animation: none !important; }
   /* The easter egg keeps its cheer (a cross-fade) without the spin; the tip only fades. */
   .ffm.is-egg .ffm-bot { animation: none !important; }
   .ffw, .ffw.is-out { transform: none !important; transition: opacity 0.25s !important; }

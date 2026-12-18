@@ -52,7 +52,7 @@
       var el = document.createElement('div');
       el.className = 'ffa-note';
       el.setAttribute('role', 'status');
-      el.innerHTML = '<span></span><button class="ffa-btn" type="button"></button><button class="ffa-x-small" type="button" aria-label="' + say('results.close') + '">✕</button>';
+      el.innerHTML = '<span></span><button class="fx-btn ffa-btn" type="button"></button><button class="fx-icbtn ffa-x-small" type="button" aria-label="' + say('results.close') + '"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
       el.children[0].textContent = say(textKey);
       el.children[1].textContent = say(buttonKey);
       el.children[1].addEventListener('click', function () { el.remove(); action(); });

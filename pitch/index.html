@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>FindFilm.ai — Movie Pitch</title>
+<title>Movie Pitch | FindFilm.ai</title>
 <!-- Favicons + the link preview: tools/icons/make.py keeps their ?v= in step.
      No og:url: each pitch is shared under its own /pitch/:id. -->
 <link rel="icon" href="/favicon.ico?v=808ed2ea" sizes="any">
@@ -14,260 +14,212 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png?v=91d3d975">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FindFilm.ai">
-<meta property="og:title" content="Movie Pitch · Vote with your friends">
+<meta property="og:title" content="Movie Pitch: vote with your friends">
 <meta property="og:description" content="Someone pitched a movie for movie night. Cast your vote and find something everyone will love, on FindFilm.ai.">
-<meta property="og:image" content="https://findfilm.ai/assets/og-image.jpg?v=f27f1f6e">
+<meta property="og:image" content="https://findfilm.ai/assets/og-image.jpg?v=cec01621">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="The FindFilm.ai robot mascot">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Movie Pitch · Vote with your friends">
+<meta name="twitter:title" content="Movie Pitch: vote with your friends">
 <meta name="twitter:description" content="Someone pitched a movie for movie night. Cast your vote and find something everyone will love, on FindFilm.ai.">
-<meta name="twitter:image" content="https://findfilm.ai/assets/og-image.jpg?v=f27f1f6e">
+<meta name="twitter:image" content="https://findfilm.ai/assets/og-image.jpg?v=cec01621">
 <meta name="twitter:image:alt" content="The FindFilm.ai robot mascot">
+<meta name="theme-color" content="#09090B">
+<link rel="preload" href="/assets/fonts/noto-serif-display-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/ff-ui.css?v=1f47cba9">
+<link rel="stylesheet" href="/assets/pages.css?v=4eee842b">
+<link rel="stylesheet" href="/assets/foot.css?v=79aead0c">
 <style>
-  :root {
-    --bg: #07070d;
-    --text: #f4f1ff;
-    --sub: rgba(244,241,255,0.62);
-    --cyan: #06b6d4;
-    --violet: #8b5cf6;
-    --card: rgba(20,20,32,0.72);
-    --line: rgba(255,255,255,0.10);
-    --yes: #22c55e;
-    --maybe: #eab308;
-    --no: #ef4444;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body {
-    min-height: 100%; width: 100%;
-    background: var(--bg); color: var(--text);
-    font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  /* Blurred backdrop */
-  #bg {
-    position: fixed; inset: -8%;
-    background-size: cover; background-position: center top;
-    filter: blur(38px) brightness(0.34) saturate(1.15);
-    transform: scale(1.1);
-    transition: opacity 0.8s ease; opacity: 0;
-    z-index: 0;
-  }
-  #bg.ready { opacity: 1; }
-  #scrim {
-    position: fixed; inset: 0; z-index: 1;
-    background:
-      radial-gradient(130% 80% at 50% 0%, rgba(7,7,13,0.30) 0%, rgba(7,7,13,0.80) 55%, rgba(7,7,13,0.97) 100%);
-  }
-  /* Content column */
-  #wrap {
-    position: relative; z-index: 2;
-    max-width: 620px; margin: 0 auto;
-    padding: 26px 18px 90px;
-  }
-  .brandtop {
-    display: flex; align-items: center; justify-content: center; gap: 7px;
-    color: var(--sub); font-weight: 800; font-size: 14px; letter-spacing: 0.4px;
-    margin-bottom: 20px; opacity: 0.85;
-  }
-  .brandtop b { color: var(--cyan); }
-  .kicker {
-    text-align: center; text-transform: uppercase; letter-spacing: 2px;
-    font-size: 11px; font-weight: 800; color: var(--violet); margin-bottom: 10px;
-  }
-  /* Movie header */
-  .m-head { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 22px; }
-  .m-poster {
-    width: 96px; min-width: 96px; aspect-ratio: 2/3; border-radius: 12px;
-    background: #14141f center/cover no-repeat; box-shadow: 0 12px 34px -10px rgba(0,0,0,0.8);
-    border: 1px solid var(--line);
-  }
-  .m-meta { flex: 1; min-width: 0; padding-top: 4px; }
-  .m-title { font-size: 24px; font-weight: 800; line-height: 1.12; letter-spacing: -0.3px; }
-  .m-year { color: var(--sub); font-size: 15px; font-weight: 600; margin-top: 5px; }
-  .m-prompt { margin-top: 12px; font-size: 14px; color: var(--text); font-weight: 600; opacity: 0.9; }
-  /* Trailer */
-  #player {
-    position: relative; width: 100%; aspect-ratio: 16/9;
-    border-radius: 14px; overflow: hidden; background: #000;
-    box-shadow: 0 20px 60px -20px rgba(0,0,0,0.85), 0 0 0 1px var(--line);
-    margin-bottom: 22px; cursor: pointer;
-  }
+  [hidden] { display: none !important; }
+  .pt { box-sizing: border-box; width: 100%; max-width: 1200px; margin: 0 auto; flex: 1 0 auto; padding: 20px max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
+  .pt p { margin: 0; }
+  .pt h2 { margin: 0; font-size: clamp(27px, 2.7vw, 38px); }
+  /* One column in reading order; on a computer the vote sits beside the trailer */
+  .pt-grid { display: grid; gap: 40px 48px; }
+  .pt-grid > * { min-width: 0; }
+
+  /* The trailer: a still from the film until Play is pressed; then the player takes its place and
+     nothing is in front of it. */
+  #player { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; overflow: hidden; border-radius: var(--ff-r-img); background: var(--ff-card); }
+  #player.on { border-radius: 0; }   /* not even the corners of the player are cut */
   #player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-  #playThumb { position: absolute; inset: 0; background-size: cover; background-position: center; }
-  #playBtn {
-    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    background: rgba(0,0,0,0.30);
-  }
-  #playBtn svg { width: 62px; height: 62px; filter: drop-shadow(0 4px 14px rgba(0,0,0,0.6)); }
-  #noTrailer {
-    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-    color: var(--sub); font-size: 14px; font-weight: 600;
-  }
-  /* Section label */
-  .sec-lbl {
-    text-transform: uppercase; letter-spacing: 1.6px; font-size: 11px; font-weight: 800;
-    color: var(--sub); margin: 0 0 12px 2px;
-  }
-  /* Fit summary */
-  #fitBlock { margin-bottom: 26px; display: none; }
-  .fit-card {
-    background: linear-gradient(160deg, rgba(99,102,241,0.14), rgba(139,92,246,0.06));
-    border: 1px solid rgba(129,140,248,0.28); border-radius: 16px; padding: 16px 16px 6px;
-  }
-  .fit-row { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
-  .fit-ico { font-size: 18px; line-height: 1.3; min-width: 22px; text-align: center; }
-  .fit-role { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; font-weight: 800; display: block; margin-bottom: 3px; }
-  .fit-for  .fit-role { color: #86efac; }
-  .fit-skip .fit-role { color: #fca5a5; }
-  .fit-vibe .fit-role { color: #c4b5fd; }
-  .fit-val { font-size: 13.5px; line-height: 1.5; color: var(--text); font-weight: 500; }
-  /* Vote bar */
-  #voteBlock { margin-bottom: 30px; }
-  .vote-bar { display: flex; gap: 10px; }
+  #playThumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #playBtn { position: absolute; inset-inline-start: 16px; bottom: 16px; min-height: 48px; border-color: var(--ff-line-3); background: rgba(9, 9, 11, 0.78); }
+  #noTrailer { position: absolute; inset-inline-start: 16px; bottom: 16px; padding: 8px 12px; border-radius: var(--ff-r); background: rgba(9, 9, 11, 0.78); color: var(--ff-ink-2); font-size: 14px; }
+
+  #mTitle { margin: 0; font-size: clamp(38px, 4.4vw, 60px); overflow-wrap: anywhere; }
+  .pt .fx-facts { margin-top: 10px; font-size: 13px; }
+  .pt-more { display: inline-flex; align-items: center; min-height: 44px; padding: 0; margin-top: 2px; }
+
+  /* Votes: a bar per answer, like the ratings on a film */
+  #voteBlock { margin-top: 22px; }
+  .pt #voteAsk { font: 500 18px/1.4 var(--ff-ui); }
+  .vote-bar { display: grid; gap: 8px; margin-top: 12px; }
   .vote-btn {
-    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px;
-    background: var(--card); border: 2px solid var(--line); border-radius: 14px;
-    padding: 14px 6px 12px; cursor: pointer; color: var(--text);
-    font-family: inherit; transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
-    -webkit-tap-highlight-color: transparent;
+    display: grid; grid-template-columns: 20px 58px minmax(40px, 1fr) 30px; gap: 12px; align-items: center;
+    box-sizing: border-box; width: 100%; min-height: 52px; margin: 0; padding: 0 16px;
+    border: 1px solid var(--ff-line-2); border-radius: var(--ff-r); background: transparent; color: var(--ff-ink);
+    font: 500 16px/1.2 var(--ff-ui); text-align: start; cursor: pointer;
+    transition: background-color var(--ff-fast), border-color var(--ff-fast), color var(--ff-fast);
   }
-  .vote-btn:active { transform: scale(0.96); }
-  .vote-emoji { font-size: 26px; line-height: 1; }
-  .vote-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--sub); }
-  .vote-count { font-size: 19px; font-weight: 800; }
-  .vote-btn.sel[data-v="yes"]   { border-color: var(--yes);   background: rgba(34,197,94,0.14); }
-  .vote-btn.sel[data-v="maybe"] { border-color: var(--maybe); background: rgba(234,179,8,0.14); }
-  .vote-btn.sel[data-v="no"]    { border-color: var(--no);    background: rgba(239,68,68,0.14); }
-  .vote-total { text-align: center; margin-top: 11px; font-size: 12.5px; color: var(--sub); font-weight: 600; }
-  /* Comments */
-  .cmt-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
-  .cmt {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 11px 13px;
+  .vote-btn i { display: block; height: 6px; overflow: hidden; background: var(--ff-fill-2); }
+  .vote-btn i::before { content: ""; display: block; height: 100%; background: currentColor; transform: scaleX(var(--v, 0)); transform-origin: 0 50%; transition: transform var(--ff-slow) var(--ff-ease); }
+  .vote-count { text-align: end; font-size: 15px; }
+  .vote-btn[aria-pressed="true"] { border-color: var(--ff-lamp); color: var(--ff-lamp); }
+  @media (hover: hover) and (pointer: fine) { .vote-btn[aria-pressed="false"]:hover { background: var(--ff-raised); border-color: var(--ff-line-3); } }
+  .pt .fx-msg { margin-top: 10px; }
+
+  /* Who it's for */
+  .fit { display: grid; gap: 18px; margin: 16px 0 0; }
+  .fit dt { color: var(--ff-ink); font-weight: 600; font-size: 15px; }
+  .fit dd { margin: 3px 0 0; color: var(--ff-ink-2); }
+
+  /* Discussion */
+  .cmt-form { display: grid; gap: 14px; margin-top: 16px; }
+  .cmt-form label { display: block; margin-bottom: 6px; color: var(--ff-ink); font-size: 14px; }
+  #cmtBody { display: block; min-height: 96px; padding: 12px 14px; resize: vertical; }
+  #cmtSend { justify-self: start; min-height: 48px; }
+  #cmtSend[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+  #cmtMsg:empty, #cmtDone:empty { margin: 0; }
+  .cmt-list { display: grid; gap: 0; margin: 24px 0 0; }
+  .cmt { padding: 14px 0; border-top: 1px solid var(--ff-line); }
+  .cmt-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+  .cmt-name { color: var(--ff-ink); font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+  .cmt-time { color: var(--ff-ink-3); font-size: 12.5px; }
+  .cmt-body { margin-top: 2px; color: var(--ff-ink-2); font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cmt-empty { padding: 14px 0; border-top: 1px solid var(--ff-line); color: var(--ff-ink-2); font-size: 15px; }
+
+  #loader .fx-skel:first-child { aspect-ratio: 16 / 9; }
+  .pt-sk { display: grid; gap: 12px; align-content: start; }
+  .pt-sk .fx-skel { height: 52px; }
+  .pt-sk .fx-skel:first-child { height: 64px; width: 70%; }
+  #errbox { padding-top: 6vh; padding-bottom: 24px; }
+  #errbox h1 { margin: 0; font-size: clamp(38px, 6vw, 72px); }
+  #errbox p { margin: 16px 0 24px; max-width: 36em; color: var(--ff-ink-2); font-size: 18px; line-height: 1.5; }
+
+  @media (min-width: 960px) { .pt-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } .pt { padding-top: 28px; } #voteBlock { margin-top: 26px; } }
+  @media (max-width: 768px) { .pt { padding: 8px max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); } .pt-grid { gap: 22px; } .pt-grid > * + * + * { margin-top: 14px; } }
+  @media (min-width: 1200px) { .pt { margin-left: max(0px, calc((100vw - 1200px) / 2)); margin-right: auto; } }
+  /* High contrast drops our amber and the bars' fill: the system's own colours say it. */
+  @media (forced-colors: active) {
+    .vote-btn[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
+    .vote-btn i { border: 1px solid; }
+    .vote-btn i::before { forced-color-adjust: none; background: ButtonText; }
+    .vote-btn[aria-pressed="true"] i::before { background: HighlightText; }
   }
-  .cmt-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
-  .cmt-name { font-weight: 800; font-size: 13px; color: var(--text); }
-  .cmt-time { font-size: 11px; color: var(--sub); font-weight: 500; }
-  .cmt-body { font-size: 13.5px; line-height: 1.5; color: var(--text); opacity: 0.92; white-space: pre-wrap; word-break: break-word; }
-  .cmt-empty { color: var(--sub); font-size: 13px; text-align: center; padding: 14px 0; }
-  .cmt-form { display: flex; flex-direction: column; gap: 9px; }
-  .cmt-form input, .cmt-form textarea {
-    width: 100%; background: rgba(255,255,255,0.05); border: 1px solid var(--line);
-    border-radius: 10px; padding: 11px 13px; color: var(--text); font-family: inherit;
-    font-size: 14px; resize: none;
-  }
-  .cmt-form input:focus, .cmt-form textarea:focus { outline: none; border-color: var(--violet); }
-  .cmt-form textarea { min-height: 62px; }
-  .cmt-send {
-    align-self: flex-end;
-    background: linear-gradient(135deg, var(--violet), var(--cyan));
-    color: #fff; border: 0; border-radius: 10px; padding: 10px 22px;
-    font-family: inherit; font-weight: 800; font-size: 14px; cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .cmt-send:disabled { opacity: 0.5; cursor: default; }
-  /* Footer */
-  .foot { text-align: center; margin-top: 34px; color: var(--sub); font-size: 12.5px; }
-  .foot a { color: var(--cyan); font-weight: 700; text-decoration: none; }
-  /* States */
-  #loader {
-    position: fixed; inset: 0; z-index: 5;
-    display: flex; align-items: center; justify-content: center; background: var(--bg);
-  }
-  .spin {
-    width: 48px; height: 48px; border-radius: 50%;
-    border: 4px solid rgba(255,255,255,0.14); border-top-color: var(--violet);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  #errbox { display: none; position: relative; z-index: 2; text-align: center; padding: 80px 24px; }
-  #errbox h1 { font-size: 26px; margin-bottom: 12px; }
-  #errbox p { color: var(--sub); font-size: 15px; line-height: 1.5; }
-  #errbox a { color: var(--cyan); font-weight: 700; text-decoration: none; }
 </style>
 </head>
-<body>
-  <div id="bg"></div>
-  <div id="scrim"></div>
+<body class="pg">
+<header class="pg-head">
+  <a class="pg-home" href="/" aria-label="FindFilm.ai, home"><svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M7 6v24M7 6h17M7 17h12" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path class="pg-play" d="M19 20.5 30 25.5 19 30.5Z"/></svg><span>FindFilm<i>.ai</i></span></a>
+</header>
 
-  <div id="loader"><div class="spin"></div></div>
+<div class="pt" id="loader" role="status" aria-label="Loading the pitch">
+  <div class="pt-grid"><div class="fx-skel"></div><div class="pt-sk"><div class="fx-skel"></div><div class="fx-skel"></div><div class="fx-skel"></div><div class="fx-skel"></div></div></div>
+</div>
 
-  <div id="wrap" style="display:none">
-    <div class="brandtop">✦ FindFilm<b>.ai</b></div>
-    <div class="kicker">Movie Pitch · Vote with your friends</div>
-
-    <div class="m-head">
-      <div class="m-poster" id="mPoster"></div>
-      <div class="m-meta">
-        <div class="m-title" id="mTitle"></div>
-        <div class="m-year" id="mYear"></div>
-        <div class="m-prompt">Should we watch this together?</div>
-      </div>
-    </div>
-
-    <div id="player" onclick="playTrailer()">
-      <div id="playThumb"></div>
-      <div id="playBtn">
-        <svg viewBox="0 0 68 48" fill="none"><path d="M66.5 7.7c-.8-2.9-3-5.1-5.9-5.9C55.4.5 34 .5 34 .5S12.6.5 7.4 1.8C4.5 2.6 2.3 4.8 1.5 7.7.2 12.9.2 24 .2 24s0 11.1 1.3 16.3c.8 2.9 3 5.1 5.9 5.9C12.6 47.5 34 47.5 34 47.5s21.4 0 26.6-1.3c2.9-.8 5.1-3 5.9-5.9C67.8 35.1 67.8 24 67.8 24s0-11.1-1.3-16.3z" fill="#f00"/><path d="M27 34l18-10-18-10v20z" fill="#fff"/></svg>
-      </div>
-      <div id="noTrailer">Trailer unavailable</div>
-    </div>
-
-    <div id="fitBlock">
-      <div class="sec-lbl">Spoiler-Free Fit</div>
-      <div class="fit-card">
-        <div class="fit-row fit-for"><span class="fit-ico">👍</span><div><span class="fit-role">For you if</span><span class="fit-val" id="fitFor"></span></div></div>
-        <div class="fit-row fit-skip"><span class="fit-ico">⏭️</span><div><span class="fit-role">Skip if</span><span class="fit-val" id="fitSkip"></span></div></div>
-        <div class="fit-row fit-vibe"><span class="fit-ico">✨</span><div><span class="fit-role">The experience</span><span class="fit-val" id="fitVibe"></span></div></div>
-      </div>
-    </div>
-
-    <div id="voteBlock">
-      <div class="sec-lbl">Cast your vote</div>
-      <div class="vote-bar">
-        <button class="vote-btn" data-v="yes" onclick="vote('yes')"><span class="vote-emoji">👍</span><span class="vote-count" id="cntYes">0</span><span class="vote-label">Yes</span></button>
-        <button class="vote-btn" data-v="maybe" onclick="vote('maybe')"><span class="vote-emoji">🤷</span><span class="vote-count" id="cntMaybe">0</span><span class="vote-label">Maybe</span></button>
-        <button class="vote-btn" data-v="no" onclick="vote('no')"><span class="vote-emoji">👎</span><span class="vote-count" id="cntNo">0</span><span class="vote-label">No</span></button>
-      </div>
-      <div class="vote-total" id="voteTotal"></div>
+<main class="pt" id="wrap" hidden>
+  <div class="pt-grid">
+    <div id="player">
+      <img id="playThumb" alt="" hidden>
+      <button class="fx-btn" id="playBtn" type="button" onclick="playTrailer()" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg>Play trailer</button>
+      <p id="noTrailer" hidden>There’s no trailer for this one.</p>
     </div>
 
     <div>
-      <div class="sec-lbl">Discussion</div>
-      <div class="cmt-list" id="cmtList"></div>
-      <div class="cmt-form">
-        <input id="cmtName" type="text" maxlength="40" placeholder="Your name" autocomplete="name">
-        <textarea id="cmtBody" maxlength="500" placeholder="Add a comment…"></textarea>
-        <button class="cmt-send" id="cmtSend" onclick="sendComment()">Post</button>
-      </div>
+      <h1 class="fx-d" id="mTitle"></h1>
+      <p class="fx-facts"><span id="mYear"></span><span id="mTime"></span></p>
+      <a class="fx-link pt-more" id="mMore" href="/">Ratings and where to stream it</a>
+      <section id="voteBlock" aria-labelledby="voteAsk">
+        <h2 id="voteAsk">Should we watch this together?</h2>
+        <div class="vote-bar">
+        <button class="vote-btn" type="button" data-v="yes" aria-pressed="false" onclick="vote('yes')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10.5v9H4.2a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1H7Zm0 0 4.2-7.1c1.4 0 2.4 1.1 2.4 2.5v3.6h5a2 2 0 0 1 2 2.3l-1 6a2 2 0 0 1-2 1.7H7"/></svg><span class="vote-label">Yes</span><i aria-hidden="true"></i><span class="vote-count fx-n" id="cntYes">0</span></button>
+        <button class="vote-btn" type="button" data-v="maybe" aria-pressed="false" onclick="vote('maybe')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.4a2.7 2.7 0 0 1 5.2.9c0 1.8-2.6 2.4-2.6 4M12 17.2v.05"/></svg><span class="vote-label">Maybe</span><i aria-hidden="true"></i><span class="vote-count fx-n" id="cntMaybe">0</span></button>
+        <button class="vote-btn" type="button" data-v="no" aria-pressed="false" onclick="vote('no')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 13.5v-9h2.8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H17Zm0 0-4.2 7.1c-1.4 0-2.4-1.1-2.4-2.5v-3.6h-5a2 2 0 0 1-2-2.3l1-6a2 2 0 0 1 2-1.7H17"/></svg><span class="vote-label">No</span><i aria-hidden="true"></i><span class="vote-count fx-n" id="cntNo">0</span></button>
+        </div>
+        <p class="fx-msg" id="voteTotal"></p>
+        <p class="fx-msg fx-msg--bad" id="voteMsg" role="alert"></p>
+      </section>
     </div>
 
-    <div class="foot">Pitched with <a href="/" target="_blank">FindFilm.ai</a> — find something everyone will love.</div>
-  </div>
+    <section id="fitBlock" aria-labelledby="fitTitle" hidden>
+      <h2 class="fx-d" id="fitTitle">Is it your kind of film?</h2>
+      <dl class="fit">
+        <div id="fitForRow"><dt>Who it’s for</dt><dd id="fitFor"></dd></div>
+        <div id="fitSkipRow"><dt>Who should skip it</dt><dd id="fitSkip"></dd></div>
+        <div id="fitVibeRow"><dt>What it’s like to watch</dt><dd id="fitVibe"></dd></div>
+      </dl>
+      <p class="fx-msg">Written by AI, without spoilers.</p>
+    </section>
 
-  <div id="errbox">
-    <h1>Pitch not found</h1>
-    <p>This link is invalid or has expired.<br><a href="/">Head to FindFilm.ai →</a></p>
+    <section aria-labelledby="talkTitle">
+      <h2 class="fx-d" id="talkTitle">Discussion</h2>
+      <form class="cmt-form" id="cmtForm" novalidate>
+        <div><label for="cmtName">Your name</label><input class="fx-field" id="cmtName" type="text" maxlength="40" autocomplete="name"></div>
+        <div><label for="cmtBody">Comment</label><textarea class="fx-field" id="cmtBody" maxlength="500"></textarea></div>
+        <button class="fx-btn" id="cmtSend" type="submit">Post comment</button>
+      </form>
+      <p class="fx-msg fx-msg--bad" id="cmtMsg" role="alert"></p>
+      <p class="fx-msg" id="cmtDone" role="status"></p>
+      <div class="cmt-list" id="cmtList"></div>
+    </section>
   </div>
+</main>
+
+<main class="pt" id="errbox" hidden>
+  <h1 class="fx-d" id="errTitle">Pitch not found</h1>
+  <p id="errText">This link is incomplete, or the pitch has been removed. Ask your friend to send it again.</p>
+  <a class="fx-btn" id="errHome" href="/">Find a film yourself</a>
+  <button class="fx-btn fx-btn--main" id="errRetry" type="button" onclick="location.reload()" hidden>Try again</button>
+</main>
+
+<!-- Site footer: the same in / , /cinematic/, the trust pages and /pitch/. Styles: /assets/foot.css.
+     Text: foot.* (i18n*.js in the two layouts, pages-i18n-*.js on the trust pages). noskim keeps Skimlinks off it. -->
+<footer class="fx-foot noskim">
+  <div class="fx-foot-in">
+    <div class="fx-foot-brand">
+      <p class="fx-foot-name"><svg width="26" height="26" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M7 6v24M7 6h17M7 17h12" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path class="fx-foot-play" d="M19 20.5 30 25.5 19 30.5Z"/></svg><span dir="ltr">FindFilm.ai</span></p>
+      <p class="fx-foot-line"><span data-i18n="foot.line">Describe a film and we’ll find it, with its ratings and where to stream it.</span></p>
+    </div>
+    <nav class="fx-foot-nav" aria-label="About this site" data-i18n-aria="foot.nav">
+      <a href="/about/"><span data-i18n="foot.about">About</span></a>
+      <a href="/ratings/"><span data-i18n="foot.ratings">How ratings work</span></a>
+      <a href="/affiliates/"><span data-i18n="foot.affiliates">Affiliate disclosure</span></a>
+      <a href="/privacy/"><span data-i18n="foot.privacy">Privacy</span></a>
+      <a href="/contact/"><span data-i18n="foot.contact">Contact</span></a>
+    </nav>
+    <div class="fx-foot-social">
+      <a class="fx-icbtn" href="https://www.tiktok.com/@findfilmai" target="_blank" rel="noopener" aria-label="FindFilm.ai on TikTok" data-i18n-aria="foot.tiktok"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></a>
+      <a class="fx-icbtn" href="https://www.youtube.com/@FindfilmAI/shorts" target="_blank" rel="noopener" aria-label="FindFilm.ai on YouTube" data-i18n-aria="foot.youtube"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M21.6 7.2a2.5 2.5 0 0 0-1.76-1.77C18.25 5 12 5 12 5s-6.25 0-7.84.43A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.76 1.77C5.75 19 12 19 12 19s6.25 0 7.84-.43a2.5 2.5 0 0 0 1.76-1.77A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15V9l5.2 3Z"/></svg></a>
+    </div>
+    <div class="fx-foot-credits">
+      <p class="fx-foot-tmdb"><a href="https://www.themoviedb.org/" target="_blank" rel="noopener"><img src="/assets/tmdb.svg" alt="TMDB" width="92" height="12" loading="lazy" decoding="async"></a><span data-i18n="foot.tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB.</span></p>
+      <p><a href="https://www.justwatch.com/" target="_blank" rel="noopener"><span data-i18n="foot.justwatch">Streaming data by JustWatch</span></a><a href="https://www.omdbapi.com/" target="_blank" rel="noopener"><span data-i18n="foot.omdb">IMDb, Rotten Tomatoes and Metacritic ratings from OMDb</span></a></p>
+      <p><span data-i18n="foot.amazon">As an Amazon Associate, FindFilm.ai earns from qualifying purchases.</span> <span data-i18n="foot.vpn">FindFilm.ai is an official NordVPN affiliate partner, and we may earn a commission if you subscribe through our links.</span></p>
+    </div>
+  </div>
+</footer>
 
 <script>
-/* ── "Movie Pitch" shared voting + discussion. Standalone page. ──
+/* ── "Movie Pitch": shared voting and discussion. Standalone page. ──
    Reads the pitch id from /pitch/{id} (rewrite), fetches state from the
    D1-backed /api/pitch/:id endpoint, and polls every 3s. Votes + comments
-   POST to /api/pitch/:id/vote and /api/pitch/:id/comment. */
+   POST to /api/pitch/:id/vote and /api/pitch/:id/comment.
+   The database keeps no media type. A series is /pitch/{id}?type=tv; without
+   it, a title that isn't the film with that id is looked up as a series. */
 (function () {
-  var TIMG_W500  = 'https://image.tmdb.org/t/p/w500';
-  var TIMG_W1280 = 'https://image.tmdb.org/t/p/w1280';
+  var IMG = 'https://image.tmdb.org/t/p/';
   var POLL_MS = 3000;
 
   var PITCH_ID = null;
   var MOVIE = null;
   var VOTER = null;
   var myVote = null;
-  var cmtCount = 0;         // rendered comment count, to detect new ones on poll
+  var votes = { yes: 0, maybe: 0, no: 0, total: 0 };   // the last tally from the server: what a failed vote goes back to
+  var cmtCount = -1;        // rendered comment count, to detect new ones on poll
   var pollTimer = null;
   var trailerKey = null;
   var trailerLoaded = false;
@@ -293,20 +245,31 @@
     }
     return v;
   }
+  function saveVote(v) {
+    myVote = v;
+    try {
+      if (v) localStorage.setItem('ff_pitch_vote_' + PITCH_ID, v);
+      else localStorage.removeItem('ff_pitch_vote_' + PITCH_ID);
+    } catch (e) {}
+  }
   function relTime(ts) {
     var s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
     if (s < 60) return 'just now';
-    var m = Math.floor(s / 60); if (m < 60) return m + 'm ago';
-    var h = Math.floor(m / 60); if (h < 24) return h + 'h ago';
-    var d = Math.floor(h / 24); if (d < 7) return d + 'd ago';
-    return new Date(ts).toLocaleDateString();
+    var m = Math.floor(s / 60); if (m < 60) return m + ' min ago';
+    var h = Math.floor(m / 60); if (h < 24) return h + ' h ago';
+    var d = Math.floor(h / 24); if (d < 7) return d + (d === 1 ? ' day ago' : ' days ago');
+    return new Date(ts).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' });
   }
 
-  function showError() {
+  function showError(offline) {
     if (pollTimer) clearInterval(pollTimer);
-    $('loader').style.display = 'none';
-    $('wrap').style.display = 'none';
-    $('errbox').style.display = 'block';
+    $('loader').hidden = $('wrap').hidden = true;
+    $('errbox').hidden = false;
+    if (!offline) return;
+    $('errTitle').textContent = 'The pitch didn’t load';
+    $('errText').textContent = 'We couldn’t reach the server. Check your connection and try again.';
+    $('errHome').hidden = true;
+    $('errRetry').hidden = false;
   }
 
   async function init() {
@@ -318,11 +281,12 @@
     var data;
     try {
       var res = await fetch('/api/pitch/' + PITCH_ID);
+      if (res.status === 404 || res.status === 400) return showError();
       if (!res.ok) throw new Error('pitch ' + res.status);
       data = await res.json();
     } catch (e) {
       console.warn('[pitch] load failed:', e.message);
-      return showError();
+      return showError(true);
     }
 
     MOVIE = data.movie || {};
@@ -330,14 +294,11 @@
     renderVotes(data.votes);
     renderComments(data.comments || []);
 
-    $('loader').style.display = 'none';
-    $('wrap').style.display = 'block';
+    $('loader').hidden = true;
+    $('wrap').hidden = false;
 
-    // Enrich in parallel: trailer + fit summary (best-effort).
-    loadTrailer(MOVIE.movieId);
-    loadFit(MOVIE);
+    loadDetails(MOVIE);     // still, running time, trailer; then who it's for (best effort)
 
-    // Start polling.
     pollTimer = setInterval(poll, POLL_MS);
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
@@ -345,46 +306,40 @@
     });
   }
 
-  function posterUrl(p, size) {
-    if (!p) return null;
-    return p.indexOf('http') === 0 ? p : ('https://image.tmdb.org/t/p/' + size + p);
-  }
-
   function renderMovie(m) {
-    document.title = (m.title || 'Movie Pitch') + ' — FindFilm.ai';
+    document.title = (m.title || 'Movie Pitch') + ' | FindFilm.ai';
     $('mTitle').textContent = m.title || 'Untitled';
     $('mYear').textContent = m.year || '';
-    if (m.poster) {
-      $('mPoster').style.backgroundImage = 'url("' + posterUrl(m.poster, 'w500') + '")';
-      var bg = $('bg');
-      var url = posterUrl(m.poster, 'w1280');
-      var img = new Image();
-      img.onload = function () { bg.style.backgroundImage = 'url("' + url + '")'; bg.classList.add('ready'); };
-      img.src = url;
-    }
+    if (m.movieId) $('mMore').href = '/?movie=' + m.movieId;
   }
 
-  function renderVotes(v) {
-    v = v || { yes: 0, maybe: 0, no: 0, total: 0 };
-    $('cntYes').textContent = v.yes || 0;
-    $('cntMaybe').textContent = v.maybe || 0;
-    $('cntNo').textContent = v.no || 0;
-    var total = v.total || 0;
-    $('voteTotal').textContent = total === 0 ? 'Be the first to vote' : (total + (total === 1 ? ' vote so far' : ' votes so far'));
+  function markMine() {
     document.querySelectorAll('.vote-btn').forEach(function (b) {
-      b.classList.toggle('sel', b.getAttribute('data-v') === myVote);
+      b.setAttribute('aria-pressed', b.getAttribute('data-v') === myVote ? 'true' : 'false');
     });
+  }
+  function renderVotes(v) {
+    if (v) votes = v;
+    $('cntYes').textContent = votes.yes || 0;
+    $('cntMaybe').textContent = votes.maybe || 0;
+    $('cntNo').textContent = votes.no || 0;
+    var total = votes.total || 0;
+    var text = total === 0 ? 'Nobody has voted yet.' : (total + (total === 1 ? ' vote so far' : ' votes so far'));
+    if ($('voteTotal').textContent !== text) $('voteTotal').textContent = text;
+    document.querySelectorAll('.vote-btn').forEach(function (b) {
+      b.style.setProperty('--v', total ? (votes[b.getAttribute('data-v')] || 0) / total : 0);
+    });
+    markMine();
   }
 
   function renderComments(list) {
-    var el = $('cmtList');
-    if (!list.length) { el.innerHTML = '<div class="cmt-empty">No comments yet — start the conversation.</div>'; cmtCount = 0; return; }
-    el.innerHTML = list.map(function (c) {
+    if (list.length === cmtCount) return;
+    cmtCount = list.length;
+    $('cmtList').innerHTML = list.length ? list.map(function (c) {
       return '<div class="cmt"><div class="cmt-head"><span class="cmt-name">' + esc(c.name || 'Guest') +
         '</span><span class="cmt-time">' + relTime(c.created_at) + '</span></div>' +
         '<div class="cmt-body">' + esc(c.body) + '</div></div>';
-    }).join('');
-    cmtCount = list.length;
+    }).join('') : '<p class="cmt-empty">No comments yet.</p>';
   }
 
   async function poll() {
@@ -393,35 +348,43 @@
       if (!res.ok) return;
       var data = await res.json();
       renderVotes(data.votes);
-      // Only re-render comments if the count changed (avoids clobbering focus).
-      if ((data.comments || []).length !== cmtCount) renderComments(data.comments || []);
-    } catch (e) { /* transient — keep polling */ }
+      renderComments(data.comments || []);
+    } catch (e) { /* a missed poll: the next one is three seconds away */ }
   }
 
   window.vote = async function (choice) {
     if (!['yes', 'maybe', 'no'].includes(choice)) return;
     var prev = myVote;
-    myVote = choice;
-    try { localStorage.setItem('ff_pitch_vote_' + PITCH_ID, choice); } catch (e) {}
-    // Optimistic highlight.
-    document.querySelectorAll('.vote-btn').forEach(function (b) {
-      b.classList.toggle('sel', b.getAttribute('data-v') === myVote);
-    });
+    saveVote(choice);
+    markMine();                       // at once; the counts follow with the answer
+    $('voteMsg').textContent = '';
     try {
       var res = await fetch('/api/pitch/' + PITCH_ID + '/vote', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ voter: VOTER, vote: choice }),
       });
-      if (res.ok) { var d = await res.json(); renderVotes(d.votes); }
-      else { myVote = prev; renderVotes(); }
-    } catch (e) { myVote = prev; renderVotes(); }
+      if (!res.ok) throw new Error('vote ' + res.status);
+      renderVotes((await res.json()).votes);
+    } catch (e) {
+      if (myVote === choice) saveVote(prev);
+      renderVotes();
+      $('voteMsg').textContent = 'Your vote wasn’t saved. Check your connection and vote again.';
+    }
   };
 
   window.sendComment = async function () {
-    var nameEl = $('cmtName'), bodyEl = $('cmtBody'), btn = $('cmtSend');
+    var nameEl = $('cmtName'), bodyEl = $('cmtBody'), btn = $('cmtSend'), msg = $('cmtMsg'), done = $('cmtDone');
     var name = nameEl.value.trim(), body = bodyEl.value.trim();
-    if (!body) { bodyEl.focus(); return; }
-    btn.disabled = true;
+    if (btn.getAttribute('aria-disabled') === 'true') return;
+    msg.textContent = done.textContent = '';
+    if (!body) {
+      msg.textContent = 'Write a comment first.';
+      bodyEl.setAttribute('aria-invalid', 'true');
+      bodyEl.setAttribute('aria-describedby', 'cmtMsg');
+      bodyEl.focus();
+      return;
+    }
+    btn.setAttribute('aria-disabled', 'true');        // not .disabled: that would drop the keyboard's focus
     try {
       var res = await fetch('/api/pitch/' + PITCH_ID + '/comment', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -430,31 +393,66 @@
       if (res.ok) {
         bodyEl.value = '';
         try { if (name) localStorage.setItem('ff_pitch_name', name); } catch (e) {}
+        done.textContent = 'Your comment is posted.';
         await poll();
-      }
-    } catch (e) { /* ignore */ }
-    btn.disabled = false;
-  };
-
-  async function loadTrailer(movieId) {
-    if (!movieId) { $('noTrailer').style.display = 'flex'; $('playBtn').style.display = 'none'; return; }
-    try {
-      var res = await fetch('/api/tmdb/movie/' + movieId + '?append_to_response=videos&language=en-US');
-      if (!res.ok) throw new Error('tmdb ' + res.status);
-      var d = await res.json();
-      var vids = (d.videos && d.videos.results) || [];
-      var trl = vids.find(function (v) { return v.site === 'YouTube' && v.type === 'Trailer'; })
-             || vids.find(function (v) { return v.site === 'YouTube' && v.type === 'Teaser'; })
-             || vids.find(function (v) { return v.site === 'YouTube'; });
-      if (trl) {
-        trailerKey = trl.key;
-        $('playThumb').style.backgroundImage = 'url("https://img.youtube.com/vi/' + trl.key + '/hqdefault.jpg")';
       } else {
-        $('noTrailer').style.display = 'flex'; $('playBtn').style.display = 'none';
+        msg.textContent = res.status === 429 ? 'This pitch has reached its limit of 200 comments.' : 'Your comment wasn’t posted. Try again in a minute.';
       }
-    } catch (e) {
-      $('noTrailer').style.display = 'flex'; $('playBtn').style.display = 'none';
+    } catch (e) { msg.textContent = 'Your comment wasn’t posted. Check your connection and try again.'; }
+    btn.removeAttribute('aria-disabled');
+  };
+  $('cmtForm').addEventListener('submit', function (e) { e.preventDefault(); sendComment(); });
+  $('cmtBody').addEventListener('input', function () {
+    if (!this.hasAttribute('aria-invalid')) return;
+    this.removeAttribute('aria-invalid');
+    this.removeAttribute('aria-describedby');
+    $('cmtMsg').textContent = '';
+  });
+
+  /* ── What TMDB knows about it ── */
+  async function details(type, id) {
+    var res = await fetch('/api/tmdb/' + type + '/' + id + '?append_to_response=videos&language=en-US');
+    return res.ok ? res.json() : null;
+  }
+  // Film and series ids overlap, so the id alone can name something else.
+  function isIt(d, m) {
+    if (!d) return false;
+    var year = String(d.release_date || d.first_air_date || '').slice(0, 4);
+    return (m.poster && m.poster.indexOf(d.poster_path) >= 0) || (!!year && year === String(m.year)) ||
+      [d.title, d.name, d.original_title, d.original_name].indexOf(m.title) >= 0;
+  }
+  // The poster came with the pitch, so whoever made it chose the address. Only TMDB's own pictures are
+  // shown: any other server would see every visitor of this page.
+  function posterOf(m) {
+    var path = /^(?:https:\/\/image\.tmdb\.org\/t\/p\/\w+)?(\/[\w-]+\.(?:jpe?g|png|webp))$/i.exec(m.poster || '');
+    return path ? IMG + 'w780' + path[1] : null;
+  }
+  async function loadDetails(m) {
+    var type = new URLSearchParams(location.search).get('type') === 'tv' ? 'tv' : 'movie', d = null;
+    if (m.movieId) {
+      try {
+        d = await details(type, m.movieId);
+        if (type === 'movie' && !isIt(d, m)) {
+          var series = await details('tv', m.movieId);
+          if (isIt(series, m)) { type = 'tv'; d = series; }
+        }
+      } catch (e) { /* no trailer, then */ }
+      $('mMore').href = '/?' + (type === 'tv' ? 'TVShows' : 'movie') + '=' + m.movieId;
+      loadFit(m, type);
     }
+    var mins = d && d.runtime;
+    if (mins) $('mTime').textContent = (mins >= 60 ? Math.floor(mins / 60) + 'h ' : '') + (mins % 60 ? (mins % 60) + 'm' : '');
+
+    var still = d && d.backdrop_path ? IMG + 'w1280' + d.backdrop_path : posterOf(m);
+    if (still) {
+      var img = $('playThumb');
+      img.onload = function () { if (!trailerLoaded) img.hidden = false; };
+      img.src = still;
+    }
+    var vids = ((d && d.videos && d.videos.results) || []).filter(function (v) { return v.site === 'YouTube'; });
+    var trl = vids.find(function (v) { return v.type === 'Trailer'; }) || vids.find(function (v) { return v.type === 'Teaser'; }) || vids[0];
+    trailerKey = trl ? trl.key : null;
+    $(trl ? 'playBtn' : 'noTrailer').hidden = false;
   }
 
   window.playTrailer = function () {
@@ -463,33 +461,35 @@
     var f = document.createElement('iframe');
     f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
     f.setAttribute('allowfullscreen', '');
+    f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     f.setAttribute('title', 'Trailer');
-    f.src = 'https://www.youtube.com/embed/' + trailerKey +
-      '?autoplay=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3';
+    f.src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(trailerKey) +
+      '?autoplay=1&rel=0&playsinline=1&iv_load_policy=3';
+    $('playThumb').hidden = $('playBtn').hidden = true;
+    $('player').className = 'on';
     $('player').appendChild(f);
-    $('playThumb').style.display = 'none';
-    $('playBtn').style.display = 'none';
+    f.focus();
   };
 
-  async function loadFit(m) {
-    if (!m || !m.movieId) return;
+  async function loadFit(m, type) {
     try {
       var res = await fetch('/api/fit-summary', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: m.movieId, title: m.title, year: m.year, genres: [], overview: '' }),
+        body: JSON.stringify({ id: m.movieId, type: type, title: m.title, year: m.year, genres: [], overview: '' }),
       });
       if (!res.ok) return;
       var d = await res.json();
       if (!d.forYou && !d.skipIf && !d.experience) return;
-      $('fitFor').textContent = d.forYou || '';
-      $('fitSkip').textContent = d.skipIf || '';
-      $('fitVibe').textContent = d.experience || '';
-      $('fitBlock').style.display = 'block';
-    } catch (e) { /* fit is optional */ }
+      [['fitFor', d.forYou], ['fitSkip', d.skipIf], ['fitVibe', d.experience]].forEach(function (x) {
+        $(x[0]).textContent = x[1] || '';
+        $(x[0] + 'Row').hidden = !x[1];
+      });
+      $('fitBlock').hidden = false;
+    } catch (e) { /* optional */ }
   }
 
-  // Prefill remembered name.
-  try { var n = localStorage.getItem('ff_pitch_name'); if (n) document.addEventListener('DOMContentLoaded', function () { $('cmtName').value = n; }); } catch (e) {}
+  // The name they used last time.
+  try { $('cmtName').value = localStorage.getItem('ff_pitch_name') || ''; } catch (e) {}
 
   init();
 })();

@@ -21,9 +21,15 @@
  *   last-sync       – JSON object with timestamp + stats (48 h TTL)
  *   rx:v1:<type>:<id> – FF Bot's arc for a title's trailer (30 d TTL, 00:20 UTC;
  *                     see "Trailer arcs" below)
- *   ogimg:v2:<type>:<id> – a title's link-preview card, written by the Pages site
+ *   ogimg:v3:<type>:<id> – a title's link-preview card, written by the Pages site
  *                     (functions/og/); at 00:40 UTC the listed titles' cards are
  *                     requested so they're drawn ahead of a share (see "Preview cards")
+ *
+ *   mail:issue:<date> – a Friday digest's films (14 d TTL); mail:past – the last eight issues'
+ *
+ * Email (functions/_lib/mail.js, off until the MAIL_ vars and secrets are set; see sync-worker.toml):
+ * streaming alerts at 14:00 UTC, the digest on Fridays at 15:00, each with a second run an hour later that
+ * finishes what the first couldn't. Never through /sync-now.
  *
  * Vectorize findfilm-films (binding VECTORIZE): the vibe-search index. At
  * 00:30 UTC the new releases go in and the recent ones get fresh votes
@@ -38,6 +44,8 @@
  */
 
 import { detailsRow, docText, metadata, tagFilms, tagInput, embed, vectorId } from './tools/vibe/film-doc.mjs';
+import { alertJob, digestJob, sweepMail } from './functions/_lib/mail.js';
+import { sha256 } from './functions/_lib/account.js';
 
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 
@@ -76,8 +84,8 @@ const RX_MAX_RUN  = 40;     // new arcs per run: 2 subrequests each (TMDB + AI)
 const RX_TTL_SEC  = 60 * 60 * 24 * 30;   // 30 d: a title still listed then gets a fresh arc
 
 // Preview cards (syncPreviewCards): the same lists' link-preview images.
-const CARD_URL    = 'https://findfilm.ai/og/v2';   // CARD_VERSION in functions/og/[[path]].js
-const CARD_KV     = 'ogimg:v2';                    // its KV key prefix
+const CARD_URL    = 'https://findfilm.ai/og/v3';   // CARD_VERSION in functions/og/[[path]].js
+const CARD_KV     = 'ogimg:v3';                    // its KV key prefix; the wide English card's key has no suffix
 const CARD_POOL   = 3;                             // cards drawn at once (each ~3–4 s)
 
 // Guests' saved data on its way from ratingkino.com to findfilm.ai (functions/_lib/transfer.js). A code
@@ -97,16 +105,27 @@ export default {
     else if (cron === '20 0 * * *')  ctx.waitUntil(syncTrailerArcs(env));
     else if (cron === '30 0 * * *')  ctx.waitUntil(syncVibeIndex(env));
     else if (cron === '40 0 * * *')  ctx.waitUntil(syncPreviewCards(env));
-    else if (cron === '* * * * *')   ctx.waitUntil(sweepTransfers(env));
+    else if (cron === '0 14 * * *')  ctx.waitUntil(alertJob(env));
+    else if (cron === '0 15 * * *')  ctx.waitUntil(alertJob(env, { leftovers: true }));
+    else if (cron === '0 15 * * FRI' || cron === '0 16 * * FRI') ctx.waitUntil(digestJob(env));
+    else if (cron === '* * * * *')   ctx.waitUntil(Promise.all([
+      sweepTransfers(env),
+      sweepMail(env).catch(err => console.error(`[mail] sweep: ${err.message}`)),   // must not cut the other short
+    ]));
+    else console.error(`[cron] no job for "${cron}"`);   // the strings must equal sync-worker.toml's exactly
   },
 
-  // Manual trigger: GET /sync-now?phase=popular|0|1|2|rx|vibe|cards
+  // Manual trigger: GET /sync-now?phase=popular|0|1|2|rx|vibe|cards, with the secret SYNC_KEY in the header X-Sync-Key
+  // (how to set it: sync-worker.toml). Without it, or before there is one, the route isn't there: a run costs
+  // thousands of model calls, and the Worker's address is guessable. The schedules don't need it.
   // Each phase returns immediately; poll /api/cache/status to track progress.
   // Except rx, vibe and cards, which answer with their stats once done: a fetch's
   // waitUntil is cut 30 s after the response, and these runs take minutes.
   // vibe&dry=1 only reports what a run would do; vibe&max=N tags at most N films.
+  // No email job may ever be added here.
   async fetch(request, env, ctx) {
     const url   = new URL(request.url);
+    if (url.pathname === '/sync-now' && !(await mayRun(request, env))) return new Response('Not found', { status: 404 });
     const phase = url.searchParams.get('phase') ?? '0';
     if (url.pathname === '/sync-now' && phase === 'rx') {
       return Response.json(await syncTrailerArcs(env));
@@ -136,6 +155,12 @@ export default {
     return new Response('FindFilm.ai Sync Worker', { status: 200 });
   },
 };
+
+// Compared as hashes, so that the time it takes says nothing about the key.
+async function mayRun(request, env) {
+  const given = request.headers.get('X-Sync-Key');
+  return !!env.SYNC_KEY && !!given && (await sha256(given)) === (await sha256(env.SYNC_KEY));
+}
 
 /* ─── Phase 1: discover + enrich batch 0 (movies 0–39) ─────── */
 // Subrequest budget: 6 discover + 40 TMDB detail = 46 ≤ 50 ✓
@@ -271,21 +296,6 @@ async function syncRandomPool(env) {
 // (functions/api/[[path]].js); titles without one keep the genre's arc.
 // Budget: 4 list pages + 2 per new arc (TMDB + AI), ≤ RX_MAX_RUN arcs.
 
-const RX_SCHEMA = {
-  type: 'object',
-  properties: {
-    beats: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: { at: { type: 'number' }, moment: { type: 'string' }, rx: { type: 'string', enum: RX_NAMES } },
-        required: ['at', 'moment', 'rx'],
-      },
-    },
-  },
-  required: ['beats'],
-};
-
 // Without moments, every arc came out on one template (curious, tense, wow,
 // hyped at the same shares, Law & Order included): naming what the trailer
 // shows makes the model picture this title's trailer before it reacts.
@@ -309,11 +319,13 @@ Return JSON: beats, 6 to 9 of them, in order. Each beat has:
 - at: the share of the trailer (0 to 1) where the moment starts. The first is at 0 (the logos, watch); the last starts by 0.92; keep them at least 0.06 apart, spaced the way this trailer would be, not evenly.
 - moment: what the trailer shows then, in 3 to 8 words, specific to this ${what}. Nothing past its premise: no twists or endings.
 - rx: the reaction to that moment.
-React the way a real viewer of this ${what} would: a crime drama is curious and tense rather than hyped, a comedy laughs often, a weepie turns teary, a horror film is tense and shocked. Don't add action or spectacle the ${what} doesn't have. Use at least three different reactions.`;
+React the way a real viewer of this ${what} would: a crime drama is curious and tense rather than hyped, a comedy laughs often, a weepie turns teary, a horror film is tense and shocked. Don't add action or spectacle the ${what} doesn't have. Use at least three different reactions.
+
+Reply with JSON only: {"beats":[{"at":0,"moment":"","rx":"watch"}]}`;
 }
 
 // TMDB's details (English, with keywords) → the fact sheet the model reads.
-// A shorter cousin of _fitFacts() in functions/api/[[path]].js (separate runtime).
+// A shorter cousin of fitFacts() in functions/_lib/fit.js (separate runtime).
 function rxFacts(type, d) {
   const year = (d.release_date || d.first_air_date || '').slice(0, 4);
   const keywords = (d.keywords?.keywords || d.keywords?.results || []).slice(0, 15).map(k => k.name);
@@ -353,12 +365,11 @@ async function rxFor(type, id, env) {
       { role: 'system', content: rxPrompt(type) },
       { role: 'user',   content: rxFacts(type, d) },
     ],
-    response_format: { type: 'json_schema', json_schema: RX_SCHEMA },
     max_tokens:  700,
     temperature: 0.6,
   });
-  // JSON mode puts an object in `response`, or at times answers in OpenAI's
-  // chat shape (choices[0].message.content); some answers still arrive as text.
+  // No JSON-schema mode: in it the 70B now answers {"beats":[]} to every title (seen 2026-12-17, 40 of 40
+  // failed that night). The answer is text or an object, in `response` or in OpenAI's chat shape.
   const r = out?.response ?? out?.choices?.[0]?.message?.content ?? out;
   const m = r && typeof r === 'object' ? r : JSON.parse(String(r || '').match(/\{[\s\S]*\}/)?.[0] || 'null');
   return rxArc(m?.beats);
@@ -405,12 +416,13 @@ async function syncTrailerArcs(env) {
 }
 
 /* ─── Preview cards: a shared title's link-preview image, drawn ahead ─────── */
-// Runs at 00:40 UTC. A shared title's preview image, /og/v2/<type>/<id>.jpg
+// Runs at 00:40 UTC. A shared title's preview image, /og/v3/<type>/<id>.jpg
 // (functions/og/[[path]].js on the Pages site), is drawn on its first request
-// in about 3–4 s, then kept in KV for a week (ogimg:v2:<type>:<id>). The titles
+// in about 3–4 s, then kept in KV for a week (ogimg:v3:<type>:<id>). The titles
 // people share most are the ones on the site's lists, so this requests each
 // listed title's card that isn't in KV: when a link is unfurled, it's served
 // in ~20 ms. A card that has expired is drawn again, with that week's scores.
+// Only the wide English one: that's what link previews use.
 // Budget: 4 list pages + 1 request per card drawn.
 
 async function syncPreviewCards(env) {

@@ -1,0 +1,46 @@
+/* ═══════════════════════════════════════
+   The site footer: SHARED by / (Classic), /cinematic/, the trust pages and /pitch/. One block of
+   markup, the same in each. Needs /assets/ff-ui.css first; link this after the page's own styles.
+   Our mark is larger than TMDB's on purpose: their rules ask for theirs to be the less prominent.
+   After editing run: node tools/hash-assets.mjs
+   ═══════════════════════════════════════ */
+.fx-foot { box-sizing: border-box; width: 100%; margin: 72px 0 0; padding: 0; border-top: 1px solid var(--ff-line); color: var(--ff-ink-2); font: 400 14px/1.5 var(--ff-ui); text-align: start; }
+.fx-foot-in {
+  box-sizing: border-box; max-width: 1200px; margin: 0 auto;
+  padding: 36px max(20px, env(safe-area-inset-right)) calc(36px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px 32px; align-items: start;
+}
+.fx-foot p { margin: 0; }
+.fx-foot a { color: inherit; text-decoration: none; }
+.fx-foot-brand { grid-column: 1; }
+.fx-foot-social { grid-column: 2; grid-row: 1; display: flex; margin-top: -9px; margin-inline-end: -12px; }   /* level with the name */
+.fx-foot-name { display: flex; align-items: center; gap: 7px; color: var(--ff-ink); font-size: 18px; font-weight: 600; line-height: 1.2; }
+.fx-foot-name svg { flex: none; }
+.fx-foot-play { fill: var(--ff-lamp); }
+.fx-foot-line { max-width: 44ch; padding-top: 8px; }
+.fx-foot-nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 26px; }   /* one wrapping row at every width */
+.fx-foot-nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ff-ink); }
+.fx-foot-nav a[aria-current="page"] { color: var(--ff-ink-2); }
+.fx-foot-credits { grid-column: 1 / -1; display: grid; gap: 10px; padding-top: 24px; border-top: 1px solid var(--ff-line); color: var(--ff-ink-3); font-size: 12.5px; }
+.fx-foot-credits p { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }   /* the same step between all lines, wrapped or not */
+.fx-foot-credits a { text-decoration: underline; text-decoration-color: var(--ff-line-2); text-underline-offset: 3px; }
+.fx-foot-tmdb a { flex: none; display: inline-flex; align-items: center; box-sizing: content-box; min-height: 1.5em; }   /* as tall as a line of text */
+.fx-foot-tmdb img { display: block; width: 92px; height: 12px; }   /* their artwork, unaltered */
+@media (hover: hover) and (pointer: fine) {
+  .fx-foot-nav a:hover { text-decoration: underline; text-decoration-color: var(--ff-line-3); text-underline-offset: 4px; }
+  .fx-foot-credits a:hover { color: var(--ff-ink); text-decoration-color: currentColor; }
+}
+@media (max-width: 768px) {
+  .fx-foot { margin-top: 48px; }
+  .fx-foot-in { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); padding-top: 28px; gap: 20px 12px; }
+  .fx-foot-nav { column-gap: 22px; }
+}
+/* 44px for a finger, reached with padding that the margin takes back, so the lines keep their step.
+   The two ratings links can stand under each other: each reaches away from the other. */
+@media (pointer: coarse) {
+  .fx-foot-nav a { padding-inline: 8px; margin-inline: -8px; }
+  .fx-foot-credits, .fx-foot-credits p { row-gap: 14px; }
+  .fx-foot-credits a { padding-block: 18px 7px; margin-block: -18px -7px; }
+  .fx-foot-credits a:last-child { padding-block: 7px 18px; margin-block: -7px -18px; }
+  .fx-foot-credits .fx-foot-tmdb a { padding-block: 16px; margin-block: -16px; }
+}

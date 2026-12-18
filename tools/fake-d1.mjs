@@ -8,7 +8,7 @@ export function fakeD1() {
   sql.exec('PRAGMA foreign_keys = ON');
   const statement = (text, args = []) => ({
     bind: (...values) => statement(text, values),
-    runNow: () => sql.prepare(text).run(...args),
+    runNow: () => ({ results: sql.prepare(text).all(...args) }),
     run: async () => sql.prepare(text).run(...args),
     all: async () => ({ results: sql.prepare(text).all(...args) }),
     first: async column => { const row = sql.prepare(text).get(...args) ?? null; return column ? row?.[column] ?? null : row; },
@@ -17,7 +17,7 @@ export function fakeD1() {
     prepare: text => statement(text),
     batch: async list => {
       sql.exec('BEGIN');
-      try { list.forEach(s => s.runNow()); sql.exec('COMMIT'); } catch (e) { sql.exec('ROLLBACK'); throw e; }
+      try { const out = list.map(s => s.runNow()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; }
     },
   };
   const migrations = new URL('../migrations/users/', import.meta.url);

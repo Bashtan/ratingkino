@@ -1,0 +1,98 @@
+/* ═══════════════════════════════════════
+   The side pages: about, ratings, affiliates, contact, privacy, and the header of /pitch/.
+   Needs /assets/ff-ui.css first; /assets/foot.css draws the footer.
+   After editing run: node tools/hash-assets.mjs
+   ═══════════════════════════════════════ */
+html { scrollbar-gutter: stable; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body.pg { margin: 0; min-height: 100vh; display: flex; flex-direction: column; overflow-x: clip; font-size: 17px; line-height: 1.6; }
+html.pg-wait body { visibility: hidden; }          /* another language's text is on its way: see pages.js */
+.pg-skip { position: absolute; top: 8px; inset-inline-start: 8px; z-index: 2; transform: translateY(-80px); background: var(--ff-raised); }
+.pg-skip:focus { transform: none; }
+
+/* ── Header: the logo where / and /cinematic/ have it ────────────────────── */
+.pg-head {
+  box-sizing: border-box; width: 100%; max-width: 1200px; min-height: 64px; margin: 0 auto;
+  padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.pg-home { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; color: var(--ff-ink); font: 600 15.5px/1.2 var(--ff-ui); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; direction: ltr; }
+.pg-home svg { flex: none; }
+.pg-home i { font-style: normal; color: var(--ff-ink-2); }
+.pg-play { fill: var(--ff-lamp); }
+
+/* ── Text ────────────────────────────────────────────────────────────────── */
+.pg-main { box-sizing: border-box; width: 100%; max-width: 1200px; margin: 0 auto; flex: 1 0 auto; padding: clamp(36px, 7vw, 88px) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
+.pg-main h1 { margin: 0; max-width: 20ch; font-size: clamp(42px, 7vw, 84px); overflow-wrap: break-word; }
+.pg-lead { margin: clamp(16px, 2vw, 24px) 0 0; max-width: 34em; font-size: clamp(18px, 1.6vw, 21px); line-height: 1.5; color: var(--ff-ink); }
+.pg-date { margin: 16px 0 0; color: var(--ff-ink-2); font-size: 15px; }
+.pg-other { margin: 4px 0 0; color: var(--ff-ink-2); font-size: 15px; }
+.pg-s { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 0 40px; margin-top: clamp(32px, 4vw, 52px); padding-top: clamp(24px, 2.6vw, 34px); border-top: 1px solid var(--ff-line); }
+.pg-lead + .pg-s { margin-top: clamp(36px, 5vw, 64px); }
+.pg-s h2 { margin: 0; max-width: 15ch; font-size: clamp(27px, 2.7vw, 38px); line-height: 1.1; overflow-wrap: break-word; }
+html[lang="ar"] .pg-s h2, html:lang(zh) .pg-s h2 { line-height: 1.3; }
+html:lang(zh) .pg-s h2 { max-width: none; }   /* 15ch is six Chinese characters */
+.pg-t bdi { white-space: nowrap; }
+.pg-note { display: block; margin-top: 6px; }
+.pg-t { max-width: 660px; min-width: 0; color: var(--ff-ink-2); }
+.pg-t > :first-child { margin-top: 4px; }
+.pg-t > :last-child { margin-bottom: 0; }
+.pg-t p { margin: 0 0 16px; }
+.pg-t strong, .pg-t b, .pg-t dt, .pg-t th { color: var(--ff-ink); font-weight: 600; }
+.pg-t h3 { margin: 28px 0 6px; color: var(--ff-ink); font: 600 17px/1.4 var(--ff-ui); }
+.pg-t a, .pg-lead a { color: var(--ff-ink); text-decoration: underline; text-decoration-color: var(--ff-line-3); text-underline-offset: 4px; overflow-wrap: anywhere; }
+.pg-t ul { margin: 0 0 16px; padding: 0; list-style: none; }
+.pg-t li { position: relative; margin: 0 0 10px; padding-inline-start: 22px; }
+.pg-t li::before { content: ""; position: absolute; inset-inline-start: 0; top: 0.82em; width: 10px; height: 1px; background: var(--ff-ink-3); }
+@media (hover: hover) and (pointer: fine) { .pg-t a:hover, .pg-lead a:hover { text-decoration-color: currentColor; } }
+
+/* Where the data comes from: a name, then what it gives us */
+.pg-dl { margin: 0; }
+.pg-dl > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 2px 20px; padding: 13px 0; border-top: 1px solid var(--ff-line); }
+.pg-dl > div:first-child { padding-top: 0; border-top: 0; }
+.pg-dl dd { margin: 0; }
+.pg-dl + p { margin-top: 20px; }
+.pg-tmdb { display: flex; align-items: center; min-height: 44px; width: max-content; margin-top: 4px; }
+
+/* ── Tables ──────────────────────────────────────────────────────────────── */
+.pg-table { width: 100%; margin: 0 0 18px; border-collapse: collapse; font-size: 15.5px; line-height: 1.4; }
+.pg-table caption { padding-bottom: 10px; color: var(--ff-ink); font-weight: 600; text-align: start; }
+.pg-table th, .pg-table td { padding-block: 11px; padding-inline: 0 16px; border-bottom: 1px solid var(--ff-line); text-align: start; vertical-align: top; }
+.pg-table tr > :last-child { padding-inline-end: 0; }
+.pg-table thead th { color: var(--ff-ink-2); font-weight: 400; font-size: 14px; }
+.pg-table tbody th { font-weight: 500; }
+.pg-num th:not(:first-child), .pg-num td { text-align: end; }
+.pg-num td { font: 400 14px/1.6 var(--ff-num); font-variant-numeric: tabular-nums; }
+.pg-table tfoot th, .pg-table tfoot td { border-bottom: 0; color: var(--ff-ink); }
+
+/* ── The example score ───────────────────────────────────────────────────── */
+.pg-t .fx-score { margin: 0 0 22px; }
+.pg-t .fx-bar > span:first-child { color: var(--ff-ink); }
+.pg-t .fx-bar .fx-n { color: var(--ff-ink); }
+.pg-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.pg-t .pg-row a { text-decoration: none; }
+.pg-mail { display: inline-block; min-height: 44px; margin-top: clamp(16px, 2vw, 24px); color: var(--ff-ink); font-size: clamp(31px, 6vw, 64px); line-height: 1.15; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--ff-line-3); text-underline-offset: 0.16em; direction: ltr; }
+@media (hover: hover) and (pointer: fine) { .pg-mail:hover { text-decoration-color: currentColor; } }
+
+@media (max-width: 768px) {
+  body.pg { font-size: 16.5px; }
+  .pg-head { min-height: 52px; padding-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right)); }
+  .pg-main { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+  .pg-s { grid-template-columns: minmax(0, 1fr); gap: 14px 0; }
+  .pg-s h2 { max-width: none; }
+}
+@media (max-width: 480px) {
+  .pg-t .fx-score { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .pg-dl > div { grid-template-columns: minmax(0, 1fr); }
+  .pg-table { font-size: 14.5px; }
+  .pg-table tr > :not(:last-child) { padding-inline-end: 10px; }
+  .pg-num td { font-size: 13px; }
+}
+/* The logo and "Buscar películas" side by side on the smallest phones. */
+@media (max-width: 400px) {
+  .pg-head { gap: 10px; }
+  .pg-head .fx-btn { flex: none; gap: 7px; padding-inline: 12px; white-space: nowrap; }
+}
+/* Centred on the whole window, scrollbar or not, like the header of / and /cinematic/ (layout-switch.css) */
+@media (min-width: 1200px) {
+  .pg-head, .pg-main, .pg .fx-foot-in { margin-left: max(0px, calc((100vw - 1200px) / 2)); margin-right: auto; }
+}

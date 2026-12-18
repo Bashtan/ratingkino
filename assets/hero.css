@@ -1,0 +1,222 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   The hero: a projected film frame, with the search line where the subtitle
+   would be. SHARED by / (Classic) and /cinematic/. Linked after ff-ui.css and
+   before the page's own styles. The stills, the example lines and the caption
+   come from hero.js; the headline, search bar and chips are the page's markup:
+
+     <header>…</header>                   sticky, above the hero; see "Header"
+     <section class="fx-hero">            Cinematic: class="fx-hero fx-hero--center"
+       <div class="fx-hero-in">
+         <h1 class="fx-d">…</h1>
+         <form>                           the search bar, 68px tall on a computer.
+           <input>                        Its 'input' option: text at 16px or more
+           <span aria-hidden="true">      its 'overlay' option: a later sibling of
+         </form>                          the input, laid exactly over it
+         <div class="fx-hero-chips">…</div>
+       </div>
+     </section>
+
+   hero.js adds .fxh-stage as the section's first child and .fxh-cap (the film it
+   finds, .fxh-film, and the pause button, .fxh-hold) as the last child of .fx-hero-in. Optional, so the first still is there at first paint: put
+   the stage in the HTML yourself and hero.js takes it over.
+
+       <div class="fxh-stage" aria-hidden="true"><div class="fxh-frame is-on" style="--x:57%;--y:24%;--yc:24%"><picture>
+         <source media="(max-width: 780px)" srcset="https://image.tmdb.org/t/p/w780/gqby0RhyehP3uRrzmdyUZ0CgPPe.jpg">
+         <img class="fxh-still" src="https://image.tmdb.org/t/p/w1280/gqby0RhyehP3uRrzmdyUZ0CgPPe.jpg" alt="" fetchpriority="high">
+       </picture></div></div>
+
+   Anything else may sit between these children (a Movies | TV switch, an empty
+   host): it gets the same column. Page rules can set on .fx-hero:
+     --fxh-max, --fxh-pad   the column's outer width and side padding; the same as
+                            the header's, so the headline starts under the logo
+     --fxh-air, --fxh-foot  space above the headline and below the chips
+
+   Header. It is transparent while it lies on the still. hero.js sets
+   html.fx-scrolled once the page is scrolled more than 8px:
+     header { background: transparent; border-bottom: 1px solid transparent; }
+     .fx-scrolled header { background: rgba(9, 9, 11, 0.92); border-bottom-color: var(--ff-line); backdrop-filter: blur(12px); }
+
+   Heights at 1440×900 with a two-line headline, the 64px header included:
+   Classic 370px, Cinematic 428px. After editing: node tools/hash-assets.mjs
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.fx-hero {
+  --fxh-head: calc(64px + env(safe-area-inset-top, 0px));   /* the header it slides under */
+  --fxh-max: 1200px;
+  --fxh-pad: 20px;
+  --fxh-h1: clamp(40px, 5.2vw, 62px);
+  --fxh-bar: 820px;                                         /* headline and search bar */
+  --fxh-side: clamp(190px, 21vw, 316px);                    /* kept free beside them for the caption */
+  --fxh-air: clamp(16px, calc(22px + (100svh - 900px) * 0.35), 120px);   /* a taller window shows more of the film */
+  --fxh-foot: 24px;
+  --fxh-fade: 1400ms;                                       /* one film to the next: slow, like a dissolve */
+  --fxh-to: 90deg;                                          /* scrims run from the reading side */
+  --fxh-veil: 0.46;                                         /* the dark behind the headline */
+  --fxh-in: max(0px, calc((100vw - var(--fxh-max)) / 2));   /* the stage's edge to the column's */
+  --fxh-cap: calc(100% - var(--fxh-in) - 90px);             /* the caption's middle, measured on the stage */
+  position: relative;
+  margin-top: calc(-1 * var(--fxh-head));
+  padding-top: var(--fxh-head);
+}
+/* Never under 76px: the caption stands there, above the end of a long first line. */
+.fx-hero--center { --fxh-air: clamp(76px, calc(80px + (100svh - 900px) * 0.35), 190px); --fxh-veil: 0.67; }
+[dir="rtl"] .fx-hero { --fxh-to: 270deg; --fxh-cap: calc(var(--fxh-in) + 90px); }
+
+/* ── The stage ───────────────────────────────────────────────────────────── */
+/* No z-index on the section or its column: a list that opens from the search bar
+   has to be able to lie over whatever follows the hero. */
+.fxh-stage { position: absolute; inset: 0; overflow: hidden; isolation: isolate; pointer-events: none; }
+.fxh-frame { position: absolute; inset: 0; background: var(--ff-canvas); opacity: 0; transition: opacity var(--fxh-fade) linear; }
+.fxh-frame.is-on { opacity: 1; }
+/* Left-aligned, the frame starts a fifth of the way in: more of its height fits the
+   strip, and what is in the middle of the shot stands clear of the headline. */
+.fx-hero:not(.fx-hero--center) .fxh-frame { inset-inline-start: 20%; }
+.fxh-frame--first { transition-duration: var(--ff-slow); }
+/* --lum dims the few bright stills toward the canvas, so one scrim fits them all. */
+/* The extra width hides the pale hairline some scans have at their right edge. */
+.fxh-still { display: block; width: calc(100% + 12px); max-width: none; height: 100%; object-fit: cover; object-position: var(--x, 50%) var(--y, 35%); opacity: var(--lum, 1); }
+.fx-hero--center .fxh-still { object-position: var(--x, 50%) var(--yc, var(--y, 35%)); }
+
+/* Scrims, the one place with gradients: the header band, the reading side, the
+   caption's corner. The headline brings its own (the veil, below).
+   The foot is a mask, not a gradient to the canvas colour: the still thins out to the
+   page itself, grain included, and leaves no edge. */
+.fxh-stage { -webkit-mask-image: var(--fxh-foot-mask); mask-image: var(--fxh-foot-mask); }
+.fx-hero { --fxh-foot-mask: linear-gradient(0deg, transparent 0, rgba(0, 0, 0, 0.14) 62px, rgba(0, 0, 0, 0.5) 128px, #000 210px); }
+.fx-hero--center { --fxh-foot-mask: linear-gradient(0deg, transparent 0, rgba(0, 0, 0, 0.2) 80px, rgba(0, 0, 0, 0.54) 170px, #000 290px); }
+.fxh-stage::after {
+  content: ""; position: absolute; inset: 0;
+  background:
+    linear-gradient(180deg, rgba(9, 9, 11, 0.7) 0, rgba(9, 9, 11, 0.48) 52px, rgba(9, 9, 11, 0) 112px),
+    linear-gradient(var(--fxh-to), var(--ff-canvas) 20.2%, rgba(9, 9, 11, 0.8) 30%, rgba(9, 9, 11, 0.54) 46%, rgba(9, 9, 11, 0.36) 64%, rgba(9, 9, 11, 0) 80%);
+}
+.fx-hero--center .fxh-stage::after {
+  background:
+    linear-gradient(180deg, rgba(9, 9, 11, 0.7) 0, rgba(9, 9, 11, 0.4) 64px, rgba(9, 9, 11, 0) 130px),
+    radial-gradient(330px 130px at var(--fxh-cap) 100px, rgba(9, 9, 11, 0.62) 20%, rgba(9, 9, 11, 0.4) 55%, rgba(9, 9, 11, 0) 100%);
+}
+/* Very wide windows: a 1280px still would be a soft, thin strip. The frame stops
+   growing and its sides thin out to the page, like its foot. */
+@media (min-width: 1820px) {
+  .fx-hero { --fxh-in: calc((1800px - var(--fxh-max)) / 2); }
+  .fxh-stage {
+    left: calc(50% - 900px); right: calc(50% - 900px);
+    -webkit-mask-image: var(--fxh-foot-mask), linear-gradient(90deg, transparent 0, #000 260px, #000 calc(100% - 260px), transparent 100%); mask-image: var(--fxh-foot-mask), linear-gradient(90deg, transparent 0, #000 260px, #000 calc(100% - 260px), transparent 100%);
+    -webkit-mask-composite: source-in; mask-composite: intersect;
+  }
+}
+
+/* ── Headline, bar, chips ────────────────────────────────────────────────── */
+.fx-hero-in {
+  position: relative; box-sizing: border-box; width: 100%; max-width: var(--fxh-max);
+  padding: var(--fxh-air) var(--fxh-pad) var(--fxh-foot);
+  /* Centred on the window, not on the width left beside the scrollbar: the same
+     sum as the header row's in layout-switch.css, or the two drift 2.5px apart. */
+  margin-block: 0; margin-left: max(0px, calc((100vw - var(--fxh-max)) / 2)); margin-right: auto;
+}
+.fx-hero-in > * { box-sizing: border-box; max-width: min(var(--fxh-bar), calc(100% - var(--fxh-side) - 24px)); }
+.fx-hero h1 { position: relative; z-index: 0; margin: 0 0 18px; font-size: var(--fxh-h1); line-height: 0.98; color: var(--ff-ink); overflow-wrap: break-word; text-shadow: 0 0 20px rgba(9, 9, 11, 0.5); }
+.fx-hero h1:lang(zh), .fx-hero h1:lang(ar) { font-size: calc(var(--fxh-h1) * 0.8); line-height: 1.22; }
+.fx-hero h1:lang(uk) { line-height: 1.02; }                 /* room for й and ї under a descender */
+/* The veil: a soft dark patch as large as the words on it, however many lines a
+   language needs. Blurred, not a box-shadow: that shows the box's own edge.
+   It may reach into the side padding, not past it, or it widens the page. */
+.fx-hero h1::before { content: ""; position: absolute; inset: -20px calc(-1 * var(--fxh-pad)); z-index: -1; pointer-events: none; background: rgba(9, 9, 11, var(--fxh-veil)); filter: blur(18px); }
+/* Positioned only to be painted after the veil, which reaches behind the bar. */
+:where(.fx-hero-in > :not(h1)) { position: relative; }
+/* Small landscape tablets: the bar needs the whole width to show a line uncut, so the
+   caption moves up beside the headline. */
+@media (min-width: 769px) and (max-width: 900px) {
+  .fx-hero:not(.fx-hero--center) .fx-hero-in > :not(h1, .fxh-cap) { max-width: 100%; }
+  .fx-hero:not(.fx-hero--center) .fx-hero-in > .fxh-cap { top: calc(var(--fxh-air) - 8px); bottom: auto; }
+  .fx-hero:not(.fx-hero--center) .fxh-film { justify-content: flex-start; }
+  .fx-hero:not(.fx-hero--center) .fxh-stage::before { content: ""; position: absolute; inset: 0; z-index: 1; background: radial-gradient(260px 120px at var(--fxh-cap) 120px, rgba(9, 9, 11, 0.62) 20%, rgba(9, 9, 11, 0.4) 55%, rgba(9, 9, 11, 0) 100%); }
+}
+.fx-hero-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+.fx-hero--center .fx-hero-in { text-align: center; }
+.fx-hero--center .fx-hero-in > * { max-width: min(var(--fxh-bar), 100%); margin-inline: auto; }
+.fx-hero--center .fx-hero-chips { justify-content: center; }
+
+/* ── "This line finds / Inception / 2010" ────────────────────────────────── */
+.fx-hero-in > .fxh-cap { position: absolute; inset-inline-end: var(--fxh-pad); bottom: calc(var(--fxh-foot) - 6px); width: max-content; max-width: var(--fxh-side); margin: 0; }
+.fxh-film {
+  display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; min-height: 44px; margin: 0; padding: 6px 0;
+  border: 0; border-radius: var(--ff-r-img); background: none; color: var(--ff-ink); text-align: end; text-shadow: 0 0 12px rgba(9, 9, 11, 0.5); cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.fx-hero--center .fx-hero-in > .fxh-cap { top: 2px; bottom: auto; max-width: min(360px, 60%); margin: 0; }
+.fx-hero--center .fxh-film { justify-content: flex-start; }
+.fxh-cap-l { font: 400 13px/1.3 var(--ff-ui); }
+.fxh-cap-t { font-size: 24px; line-height: 1.12; text-decoration: underline transparent; text-decoration-thickness: 1px; text-underline-offset: 5px; transition: text-decoration-color var(--ff-fast); }
+.fxh-cap-t:lang(ar), .fxh-cap-t:lang(zh) { font-size: 21px; }
+.fxh-cap-y { margin-top: 2px; font-size: 12px; line-height: 1.3; }
+/* Pause, before the year's four digits. The room to press it lies away from the film's own button:
+   outwards and below. 28px, 44px for fingers. */
+.fxh-hold {
+  --room: 28px;
+  position: absolute; inset-inline-end: calc(4ch - 2px); top: calc(100% - 6px - 1.3em - (28px - 1.3em) / 2); box-sizing: border-box; width: var(--room); height: var(--room); margin: 0;
+  padding: 0; padding-block-start: 8px; padding-inline-end: 8px; display: flex; align-items: flex-start; justify-content: flex-end;
+  border: 0; border-radius: var(--ff-r-img); background: none; color: var(--ff-ink); font-size: 12px; line-height: 1.3; opacity: 0.8; cursor: pointer; transition: opacity var(--ff-fast);
+  -webkit-tap-highlight-color: transparent;
+}
+.fxh-hold[hidden] { display: none; }
+.fxh-hold svg { display: block; filter: drop-shadow(0 0 4px rgba(9, 9, 11, 0.6)); }
+@media (pointer: coarse) { .fxh-hold { --room: 44px; } }
+.fxh-hold:focus-visible { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .fxh-film:hover .fxh-cap-t { text-decoration-color: currentColor; }
+  .fxh-hold:hover { opacity: 1; }
+}
+
+/* ── The example line, and its change together with the caption ──────────── */
+/* One line, or two even ones like a subtitle. Never cut short with room for both. */
+.fxh-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-width: 100%; max-height: 2.5em; overflow: hidden; line-height: 1.25; white-space: normal; text-wrap: balance; }
+[dir="rtl"] .fxh-line { text-align: right; }                 /* a Latin title too: its own direction is ltr */
+.fxh-line, .fxh-film > span { opacity: 1; transition: opacity var(--ff-slow); }
+.fxh-line.is-out, .fxh-cap.is-out .fxh-film > span { opacity: 0; transition-duration: var(--ff-fast); }
+/* The field keeps a real placeholder for screen readers; the line is what shows. */
+.fxh-input::placeholder { color: transparent !important; opacity: 0 !important; }
+.fxh-input:not(:placeholder-shown) ~ .fxh-overlay { visibility: hidden; }
+
+/* ── Phones and small tablets: the headline on the still, the bar below it ─ */
+@media (max-width: 768px) {
+  .fx-hero {
+    --fxh-head: calc(52px + env(safe-area-inset-top, 0px));
+    --fxh-pad: 16px;
+    --fxh-frame: calc(330px + env(safe-area-inset-top, 0px));
+    --fxh-h1: clamp(30px, calc(12.86vw - 7.2px), 43px);
+    --fxh-foot: 0px;
+    --fxh-veil: 0.58;
+    --fxh-foot-mask: linear-gradient(0deg, transparent 0, rgba(0, 0, 0, 0.14) 64px, rgba(0, 0, 0, 0.31) 130px, #000 215px);
+  }
+  .fxh-stage { bottom: auto; height: var(--fxh-frame); }
+  .fx-hero-in { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(calc(var(--fxh-frame) - var(--fxh-head)), auto); padding-block: 0; }
+  .fx-hero-in > *, .fx-hero--center .fx-hero-in > * { max-width: 100%; margin-inline: 0; }
+  .fx-hero--center .fx-hero-in { text-align: start; }
+  /* Grows upward from the foot of the still; the top 74px are the caption's. */
+  .fx-hero h1 { align-self: end; margin: 74px 0 14px; }
+  .fx-hero-chips, .fx-hero--center .fx-hero-chips { flex-wrap: nowrap; justify-content: flex-start; margin-inline: calc(-1 * var(--fxh-pad)) !important; max-width: none !important; padding-inline: var(--fxh-pad); overflow-x: auto; scrollbar-width: none; }
+  .fx-hero-chips::-webkit-scrollbar { display: none; }
+  .fx-hero-in > .fxh-cap, .fx-hero--center .fx-hero-in > .fxh-cap { top: 4px; bottom: auto; max-width: calc(100% - 2 * var(--fxh-pad)); margin: 0; }
+  .fxh-film { justify-content: flex-start; }
+  .fxh-cap-l, .fxh-cap-y { font-size: 12px; }
+  .fxh-cap-t { font-size: 19px; }
+  .fxh-cap-t:lang(ar), .fxh-cap-t:lang(zh) { font-size: 18px; }
+  .fxh-stage::after, .fx-hero--center .fxh-stage::after {
+    background:
+      linear-gradient(180deg, rgba(9, 9, 11, 0.72) 0, rgba(9, 9, 11, 0.44) 60px, rgba(9, 9, 11, 0) 130px),
+      radial-gradient(230px 96px at var(--fxh-cap) calc(var(--fxh-head) + 36px), rgba(9, 9, 11, 0.62) 20%, rgba(9, 9, 11, 0.4) 55%, rgba(9, 9, 11, 0) 100%);
+  }
+  .fx-hero:not(.fx-hero--center) .fxh-frame { inset-inline-start: 0; }
+  .fxh-line { text-wrap: wrap; }
+}
+@media (max-width: 350px) { .fxh-line { font-size: 0.92em; } }
+@media (max-width: 768px) and (min-width: 600px) {
+  .fx-hero { --fxh-frame: calc(372px + env(safe-area-inset-top, 0px)); --fxh-h1: 56px; }
+}
+
+@media (forced-colors: active) {
+  .fxh-stage { display: none; }                             /* the system's colours win; plain canvas reads best */
+  .fxh-hold svg { filter: none; }
+}

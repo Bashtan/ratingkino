@@ -1,0 +1,73 @@
+/* ═══════════════════════════════════════
+   Search by voice, photo and song (assets/inputs.js), Cinematic only: the microphone's recording
+   state, the message under the search bar, and the two dialogs. Colours and parts: ff-ui.css.
+   Loaded on first use by FFLazy. After editing run: node tools/hash-assets.mjs
+   ═══════════════════════════════════════ */
+
+/* ── Voice ───────────────────────────────────────────────────────────────── */
+/* The three buttons: <button class="fx-icbtn" data-in="voice | photo | song"> */
+.fx-icbtn[data-in][hidden] { display: none; }
+.fx-icbtn[data-in="voice"] { position: relative; }
+.fx-icbtn[data-in="voice"][aria-pressed="true"] { color: var(--ff-lamp); background: var(--ff-lamp-wash); }
+.fx-icbtn[data-in="voice"][aria-pressed="true"] rect { fill: currentColor; }
+.fx-icbtn[data-in="voice"]::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--ff-lamp); border-radius: var(--ff-r); opacity: 0; pointer-events: none; }
+
+/* "Listening…" in the place of the hero's example line. */
+.ffin-on .fxh-overlay .fxh-line { display: none; }
+.ffin-on .fxh-overlay[data-say]::before { content: attr(data-say); color: var(--ff-ink); }
+
+/* Hangs below the bar and covers what follows for as long as it says something: in Classic that is the
+   sticky toolbar (z-index 99), which hid every third line on a phone. Still under the header (101). */
+.ffin-host { position: relative; }
+.ffin-host:has(> .ffin-say:not(:empty)) { z-index: 100; }
+.ffin-say { position: absolute; z-index: 5; top: calc(100% + 8px); inset-inline: 0; box-sizing: border-box; margin: 0; padding: 12px 16px; border: 1px solid var(--ff-line-2); border-radius: var(--ff-r); background: var(--ff-raised); color: var(--ff-ink); font: 400 14px/1.45 var(--ff-ui); text-align: start; }
+.ffin-say:empty { padding: 0; border-color: transparent; background: none; pointer-events: none; }
+
+/* ── The dialogs ─────────────────────────────────────────────────────────── */
+.ffin [hidden] { display: none; }
+.ffin-box { width: min(560px, 100%); }
+.ffin-body { display: flex; flex-direction: column; margin: 0; padding: 10px 24px 24px; color: var(--ff-ink); font: 400 14.5px/1.45 var(--ff-ui); text-align: start; }
+.ffin-body p { margin: 0; }
+.ffin-body > * { flex: none; }
+.ffin-line { display: block; margin: 0 0 16px !important; color: var(--ff-ink-2); text-wrap: pretty; }
+
+/* The photo lies in a film frame and the status where its subtitle would be. */
+.ffin-frame { position: relative; overflow: hidden; aspect-ratio: 16 / 9; max-height: 44svh; border-radius: var(--ff-r-img); background: var(--ff-canvas); }
+.ffin-frame.is-empty { border: 1px dashed var(--ff-line-3); box-sizing: border-box; cursor: pointer; transition: background-color var(--ff-fast), border-color var(--ff-fast); }
+.ffin-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ffin-drop { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; color: var(--ff-ink-2); }
+.ffin-frame:not(.is-empty) .ffin-drop, [data-state="work"] .ffin-drop { display: none; }
+.ffin.is-over .ffin-frame { border-color: var(--ff-lamp); background: var(--ff-lamp-wash); }
+.ffin-frame .ffin-now { position: absolute; inset-inline: 0; bottom: 0; padding: 56px 16px 18px; background: linear-gradient(0deg, rgba(9, 9, 11, 0.88) 0, rgba(9, 9, 11, 0.72) 45%, rgba(9, 9, 11, 0) 100%); font-size: 17px; line-height: 1.35; text-align: center; text-wrap: balance; }
+.ffin-now:empty { display: none; }
+
+/* The moving light of .fx-skel, over the photo or as a line under the song's field. */
+.ffin-scan { display: none; }
+[data-state="work"] .ffin-scan { display: block; }
+.ffin-frame .ffin-scan { position: absolute; inset: 0; border-radius: 0; background: none; }
+.ffin-body > .ffin-scan { height: 3px; margin-top: 10px; background: var(--ff-fill-2); }
+.ffin-body > .ffin-now { margin-top: 12px; color: var(--ff-ink); }
+
+.ffin-body .fx-msg:empty { display: none; }
+.ffin-body .fx-msg { margin-top: 12px; text-wrap: pretty; }
+.ffin .fx-field[readonly] { color: var(--ff-ink-2); border-color: var(--ff-line-2); }
+[dir="rtl"] .ffin .fx-field { text-align: left; }          /* an address reads left to right */
+.ffin-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ffin-note { margin-top: 14px !important; font-size: 13px; color: var(--ff-ink-2); text-wrap: pretty; }
+
+/* The box keeps its height: the photo's note leaves its room, the song's gives it to the status. */
+#inputPhotoOverlay[data-state="work"] .ffin-note { visibility: hidden; }
+#inputSongOverlay[data-state="work"] .ffin-note { display: none; }
+
+@media (hover: hover) and (pointer: fine) {
+  .ffin-frame.is-empty:hover { border-color: var(--ff-ink-2); background: var(--ff-fill); }
+}
+/* Nothing to drop or paste with a finger: the frame appears together with the photo. */
+@media (hover: none) and (pointer: coarse) {
+  [data-state]:not([data-state="work"]) .ffin-frame.is-empty { display: none; }
+}
+@media (max-width: 768px) {
+  .ffin-box { width: 100%; }           /* a sheet from edge to edge, like the others at this size */
+  .ffin-body { padding: 6px 16px 20px; }
+  .ffin-acts .fx-btn { flex: 1 1 auto; min-height: 48px; padding-inline: 16px; white-space: nowrap; }
+}

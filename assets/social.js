@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Social links + mascot — SHARED by / (Classic) and /cinematic/.
+   Social links + mascot: SHARED by / (Classic) and /cinematic/.
    Styles and markup notes: /assets/social.css.
 
    - window.FFBot: the mascot's moods during AI searches (see Moods below),
@@ -8,15 +8,34 @@
    - Classic's mascot peeking over "Your Taste DNA" (.ffp), computers only:
      see its section below.
    - The corner mascot (#ffm, computers only) comes up once the search area
-     ([data-ffm-after]) has scrolled out of view above, and goes back down
-     while the footer band (.ffs-band, which has its own mascot) is on screen.
-     Hover, focus or a click opens its bubble; its close button hides it for
+     ([data-ffm-after]) has scrolled out of view above. It never stands on the
+     page's content: it goes back down while the footer or its band (.ffs-band,
+     which has its own mascot) is on screen, while a layer is open, and
+     wherever a card, a control or text is under its corner, so on a page that
+     fills the window it stays down. Hover, focus or a click opens its bubble; its close button hides it for
      good in this browser (localStorage ff_mascot_off). Five quick clicks: a
      spin (the easter egg, below).
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
   var OFF_KEY = 'ff_mascot_off';
+
+  // Is any of the page's content (a control, a picture, text) inside this box? Looks at what the
+  // browser would hit there, in a grid about 20px apart, skipping `self`. Plain backgrounds don't count.
+  var CONTENT = 'a, button, input, select, textarea, summary, label, img, video, iframe, canvas, svg, p, h1, h2, h3, h4, h5, h6, li, dt, dd, td, [role="button"], [onclick], [tabindex="0"]';
+  function hasContent(left, top, width, height, self) {
+    var cols = Math.ceil(width / 20), rows = Math.ceil(height / 20);
+    for (var c = 0; c <= cols; c++) for (var l = 0; l <= rows; l++) {
+      var x = left + Math.min(width - 1, Math.max(1, width * c / cols)), y = top + Math.min(height - 1, Math.max(1, height * l / rows));
+      var hit = document.elementsFromPoint(x, y);
+      for (var i = 0; i < hit.length; i++) {
+        if (self.contains(hit[i])) continue;
+        if (hit[i].matches(CONTENT)) return true;
+        for (var n = hit[i].firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && /\S/.test(n.nodeValue)) return true;
+      }
+    }
+    return false;
+  }
 
   /* ── Moods (window.FFBot): the mascot reacts to the AI ──────────────────
      FFBot.set('think' | 'idea' | 'success' | 'confused' | 'idle') paints every
@@ -123,7 +142,7 @@
     tip.setAttribute('role', 'status');
     tip.innerHTML = '<span class="ffb ffw-bot" aria-hidden="true"><img class="ffb-idle" src="/assets/ff-bot.webp" alt="" width="35" height="60"></span>'
       + '<p class="ffw-text"></p><button class="ffw-try" type="button"></button>'
-      + '<button class="ffw-close" type="button"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
+      + '<button class="ffw-close" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
     tip.querySelector('.ffw-text').textContent = say('mascot.welcome');
     tip.querySelector('.ffw-try').textContent = say('mascot.try');
     tip.querySelector('.ffw-close').setAttribute('aria-label', say('results.close'));
@@ -154,6 +173,9 @@
 
     var ro = 'ResizeObserver' in window ? new ResizeObserver(place) : null;   // the page grows above it as images load
     if (ro) ro.observe(document.body);
+    // Something opened over the page: the tip doesn't stay above it.
+    var lock = new MutationObserver(function () { if (document.documentElement.classList.contains('fx-locked')) hide(); });
+    lock.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     var timer = setTimeout(hide, WELCOME_SHOW_MS);
     var fromY = window.scrollY;
     function onKey(e) { if (e.key === 'Escape') hide(); }
@@ -162,6 +184,7 @@
       if (!tip.parentNode || tip.classList.contains('is-out')) return;
       clearTimeout(timer);
       if (ro) ro.disconnect();
+      lock.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', onScroll);
       document.removeEventListener('keydown', onKey);
@@ -185,16 +208,20 @@
 
   /* ── Trailer reactions (FFBot.watch): FF Bot watches a trailer with you ──
      FFBot.watch(iframe, { genres: [TMDB genre ids], seed: video key,
-     film: 'movie:<id>' | 'tv:<id>' }) puts a
-     reacting mascot (.trb, styles in social.css) in the bottom-left corner of
-     a YouTube embed, whose src needs enablejsapi=1 (and origin=). The page
+     film: 'movie:<id>' | 'tv:<id>', after: element, into: element }) puts a
+     reacting mascot (.trb, styles in social.css) in a strip under a YouTube
+     embed, whose src needs enablejsapi=1 (and origin=). YouTube allows nothing
+     in front of any part of its player, so the strip goes after the player's
+     box in the page's flow (`after`, else the nearest PLAYER_BOX; or `into`:
+     the first thing inside an element below the player), and is only shown
+     while it is clear of the player (clearOfPlayer). The page
      follows the player over YouTube's postMessage protocol (what the IFrame
      Player API speaks, without loading it): it says "listening" until the
      player answers, and the player then reports its state and time
      (infoDelivery). The bot rises in once playback starts, so a player that
-     never answers never shows a bot that can't react; it ducks out of the
-     way while paused and after its cheer at the end, and is removed once the
-     iframe leaves the page or loads something else.
+     never answers never shows a bot that can't react; it stands still while
+     paused and after its cheer at the end, and is removed once the iframe
+     leaves the page or loads something else.
      Reactions: watch, curious, tense, wow, hyped, laughing, shocked, teary,
      the same names the TikTok/Shorts bot uses (findfilm-tiktok-bot,
      bot-moods.py). Each wears a pose (RX): the calm ones the search moods'
@@ -230,6 +257,7 @@
     99: 'real', 36: 'real', 10763: 'real', 10764: 'real'
   };
   var SIGNATURE = { horror: 'shocked', tension: 'tense', action: 'hyped', comedy: 'laughing', heart: 'teary', real: 'wow' };
+  var PLAYER_BOX = '[data-player], .trailer-wrap';
   var YT_ORIGIN = /^https:\/\/www\.youtube(-nocookie)?\.com/;
   var RX_LEAD = 0.15, RX_GUESS_S = 150, RX_CHEER_MS = 4000;   // land a beat just ahead of its moment · a trailer's length until the player says · the cheer at the end
   var watching = [], watchTick = 0, watchIds = 0;
@@ -293,12 +321,18 @@
     img.onerror = function () { rxSprite = 3; rxWaiting = []; };
     img.src = RX_SPRITE;
   }
+  // Nothing may sit on the player, whatever the page does around it: checked before the strip is ever painted.
+  function clearOfPlayer(w) {
+    var p = w.frame.getBoundingClientRect(), s = w.box.getBoundingClientRect();
+    return s.top >= p.bottom - 0.5 || s.bottom <= p.top + 0.5 || s.left >= p.right - 0.5 || s.right <= p.left + 0.5;
+  }
   function react(w) {
     var rx = reactionOf(w), pose = poseOf(rx);
     if (w.bot.getAttribute('data-rx') !== rx) w.bot.setAttribute('data-rx', rx);
     if (w.bot.getAttribute('data-mood') !== pose) w.bot.setAttribute('data-mood', pose);
+    w.box.classList.toggle('is-away', w.state === 2 || (w.state === 0 && rx === 'watch'));   // it stands still
     w.box.classList.toggle('is-up', w.started);
-    w.box.classList.toggle('is-away', w.state === 2 || (w.state === 0 && rx === 'watch'));   // YouTube's controls stay up
+    if (w.started && !clearOfPlayer(w)) w.box.classList.remove('is-up');
   }
   function tellPlayer(w, msg) {
     msg.id = w.id; msg.channel = 'widget';
@@ -349,11 +383,15 @@
     var origin = (src.match(YT_ORIGIN) || [])[0];
     if (!origin || !frame.parentNode) return;
     opts = opts || {};
+    watching = watching.filter(function (w) {      // the same player started again: one mascot
+      if (w.frame === frame) w.box.remove();
+      return w.frame !== frame;
+    });
     var box = document.createElement('div');
     box.className = 'trb';
     box.setAttribute('aria-hidden', 'true');
-    box.innerHTML = '<div class="ffb trb-bot" data-rx="watch" data-mood="idle" data-arc="genre"><img class="ffb-idle" src="/assets/ff-bot.webp" alt="" width="186" height="320"></div>';
-    var w = { frame: frame, src: src, origin: origin, box: box, bot: box.firstChild, id: ++watchIds,
+    box.innerHTML = '<div class="trb-in"><div class="ffb trb-bot" data-rx="watch" data-mood="idle" data-arc="genre"><img class="ffb-idle" src="/assets/ff-bot.webp" alt="" width="186" height="320"></div></div>';
+    var w = { frame: frame, src: src, origin: origin, box: box, bot: box.querySelector('.trb-bot'), id: ++watchIds,
       arc: arcFor(opts.genres, opts.seed || src), state: -1, time: 0, at: 0, dur: 0, rate: 1, endedAt: 0, heard: false, started: false };
     mount(w.bot);
     REACTIONS.forEach(function (name) {
@@ -362,7 +400,9 @@
       layer.setAttribute('data-m', name);
       w.bot.appendChild(layer);
     });
-    frame.parentNode.appendChild(box);
+    var player = opts.after || frame.closest(PLAYER_BOX) || frame.parentNode;
+    if (opts.into) opts.into.insertBefore(box, opts.into.firstChild);
+    else player.parentNode.insertBefore(box, player.nextSibling);
     watching.push(w);
     warm(function () { react(w); });
     warmRx(function () { react(w); });
@@ -383,15 +423,18 @@
      computer (.is-in, once the sprite is in), hopping twice the first time
      it's actually up (.is-hop). It ducks while its row (data-ffp-edge) slides
      under the sticky bar (data-ffp-under), which it would otherwise be drawn
-     over. Its click opens Taste DNA (the button's). */
-  var desk = window.matchMedia('(min-width: 1024px) and (hover: hover)');
+     over, and stays down where something else is in its place. Its click opens
+     Taste DNA (the button's). */
+  var desk = window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)');
   document.querySelectorAll('.ffp').forEach(function (p) {
     var bar = document.querySelector(p.getAttribute('data-ffp-under'));
     var edge = document.querySelector(p.getAttribute('data-ffp-edge'));
     var frame = 0, hopped = false;
     function duck() {
       frame = 0;
+      var b = p.getBoundingClientRect(), peek = parseFloat(getComputedStyle(p).getPropertyValue('--ffp-peek')) + 10;   // + its hover stretch
       var under = !!bar && !!edge && edge.getBoundingClientRect().top < bar.getBoundingClientRect().bottom - 1;
+      if (!under && b.top >= 0 && b.bottom <= window.innerHeight) under = hasContent(b.left, b.bottom - peek, b.width, peek, p.parentNode);
       p.classList.toggle('is-ducked', under);
       if (!under && !hopped) { hopped = true; p.classList.add('is-hop'); }
     }
@@ -413,20 +456,47 @@
 
   var bot = m.querySelector('.ffm-bot');
   var closeBtn = m.querySelector('.ffm-close');
-  var pastHero = false, bandOnScreen = false;
+  var pastHero = false, atFoot = 0, clear = false;
 
   function setOpen(open) {
     m.classList.toggle('is-open', open);
     if (bot) bot.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
+  // A layer is open: FFLayers' lock, or a page's own.
+  function layerOpen() {
+    var body = document.body;
+    return /(^|\s)(fx-locked|locked|ffa-open)(\s|$)/.test(document.documentElement.className)
+      || /(^|\s)\S+-open(\s|$)/.test(body.className) || body.style.overflow === 'hidden';
+  }
+  // Where it stands when fully up, whatever it is doing now: is the corner free?
+  function cornerFree() {
+    var b = m.getBoundingClientRect();
+    return !hasContent(b.left, window.innerHeight - m.offsetHeight, b.width, m.offsetHeight, m);
+  }
   function sync() {
-    var show = desk.matches && pastHero && !bandOnScreen;
+    var show = desk.matches && pastHero && !atFoot && clear && !layerOpen();
+    if (m.classList.contains('is-in') === show) return;
     m.classList.toggle('is-in', show);
     if (!show) {
       setOpen(false);
       if (m.contains(document.activeElement)) document.activeElement.blur();
     }
   }
+  // Down the moment something slides under it, back up only once the page has come to rest.
+  var looked = 0, rest = 0;
+  function look() { looked = Date.now(); clear = desk.matches && pastHero && cornerFree(); sync(); }
+  function moved() {
+    if (!desk.matches) return;
+    if (m.classList.contains('is-in') && Date.now() - looked > 80) look();
+    clearTimeout(rest);
+    rest = setTimeout(look, 350);
+  }
+  window.addEventListener('scroll', moved, { passive: true });
+  window.addEventListener('resize', moved);
+  if ('ResizeObserver' in window) new ResizeObserver(moved).observe(document.body);   // rows filling in
+  var layers = new MutationObserver(function () { sync(); moved(); });
+  layers.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  layers.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
 
   if ('IntersectionObserver' in window) {
     var hero = document.querySelector('[data-ffm-after]');
@@ -435,21 +505,24 @@
         var en = entries[0];
         pastHero = !en.isIntersecting && en.boundingClientRect.bottom < 0;
         sync();
+        moved();
       }).observe(hero);
     } else {
       pastHero = true;
     }
-    var band = document.querySelector('.ffs-band');
-    if (band) {
-      // Counts once 120px of it is up, so its first sliver doesn't chase the mascot off.
-      new IntersectionObserver(function (entries) {
-        bandOnScreen = entries[0].isIntersecting;
-        sync();
-      }, { rootMargin: '0px 0px -120px 0px' }).observe(band);
-    }
+    var feet = document.querySelectorAll('.ffs-band, .fx-foot, .site-footer');
+    var up = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!!en.target.ffmUp === en.isIntersecting) return;
+        en.target.ffmUp = en.isIntersecting;
+        atFoot += en.isIntersecting ? 1 : -1;
+      });
+      sync();
+    });
+    feet.forEach(function (el) { up.observe(el); });
   }
-  if (desk.addEventListener) desk.addEventListener('change', sync);
-  sync();
+  if (desk.addEventListener) desk.addEventListener('change', moved);
+  moved();
 
   /* Easter egg: five quick clicks (each within EGG_GAP_MS of the last) and the
      mascot crouches, jumps with a full spin and lands — cheering (the success

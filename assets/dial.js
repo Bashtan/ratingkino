@@ -14,9 +14,9 @@
      onSee      "See the films" was pressed (for phones, where the results are below the fold)
    FFDial: value · summary · isSet · reset({silent}) · setVisible · setSee · relabel · placeToggle
 
+   Needs /assets/ff-ui.css and /assets/dial.css.
    Loaded synchronously in <head> by both documents as ?v=<8-char content hash>.
-   After editing, bump ?v= in index.html and cinematic/index.html:
-     shasum -a 256 assets/dial.js | cut -c1-8
+   After editing run: node tools/hash-assets.mjs
    ═══════════════════════════════════════ */
 (function () {
   'use strict';
@@ -26,7 +26,7 @@
     { key: 'novelty', neg: 'dial.familiar', pos: 'dial.experimental' },
   ];
   var SETTLE_MS = 120;   // a held arrow key sends many changes: search once it rests
-  var ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
+  var ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 6h9.500M17.500 6H21M3 12h2M10 12h11M3 18h10.500M18.500 18H21"/><circle cx="15" cy="6" r="2.500"/><circle cx="7.500" cy="12" r="2.500"/><circle cx="16" cy="18" r="2.500"/></svg>';
 
   var root, panel, toggle, resetBtn, seeBtn, opts, timer = 0, ranges = {};
 
@@ -39,17 +39,20 @@
     var d = value();
     return AXES.some(function (a) { return d[a.key] !== 0; });
   }
-  // "Cozy · Funny": the end each moved slider leans to.
+  // "Cozy, Funny": the end each moved slider leans to.
   function summary() {
     var d = value();
-    return AXES.filter(function (a) { return d[a.key]; })
-      .map(function (a) { return opts.t(d[a.key] < 0 ? a.neg : a.pos); }).join(' · ');
+    var ends = AXES.filter(function (a) { return d[a.key]; }).map(function (a) { return opts.t(d[a.key] < 0 ? a.neg : a.pos); });
+    return ends.join(/[\u0600-\u06ff]/.test(ends[0]) ? '\u060c ' : /[\u4e00-\u9fff]/.test(ends[0]) ? '\u3001' : ', ');   // Arabic and Chinese have their own comma
   }
   function paint() {
     AXES.forEach(function (a) {
       var input = ranges[a.key], v = Number(input.value), row = input.parentNode;
       row.querySelector('[data-end="neg"]').classList.toggle('on', v < 0);
       row.querySelector('[data-end="pos"]').classList.toggle('on', v > 0);
+      // Steps to each side of the middle: the stylesheet fills the track between the middle and the thumb.
+      input.style.setProperty('--neg', Math.max(0, -v));
+      input.style.setProperty('--pos', Math.max(0, v));
       input.setAttribute('aria-valuetext', v === 0 ? opts.t(a.neg) + ' – ' + opts.t(a.pos) : opts.t(v < 0 ? a.neg : a.pos) + ' ' + Math.abs(v) + '/2');
     });
     resetBtn.hidden = !isSet();
@@ -96,14 +99,14 @@
     root = host;
     root.classList.add('ffd');
     root.innerHTML =
-      '<button class="ffd-toggle ' + options.toggleClass + '" type="button" aria-expanded="false" aria-controls="ffdPanel">' + ICON + '<span></span></button>' +
+      '<button class="ffd-toggle fx-chip ' + options.toggleClass + '" type="button" aria-expanded="false" aria-controls="ffdPanel">' + ICON + '<span></span></button>' +
       '<div class="ffd-panel" id="ffdPanel" hidden>' +
         AXES.map(function (a) {
           return '<div class="ffd-row"><span class="ffd-end" data-end="neg"></span>' +
             '<input class="ffd-range" type="range" min="-2" max="2" step="1" value="0" data-axis="' + a.key + '">' +
             '<span class="ffd-end" data-end="pos"></span></div>';
         }).join('') +
-        '<div class="ffd-foot"><button class="ffd-see" type="button" hidden></button><button class="ffd-reset" type="button" hidden></button></div>' +
+        '<div class="ffd-foot"><button class="ffd-see fx-btn" type="button" hidden></button><button class="ffd-reset fx-btn" type="button" hidden></button></div>' +
       '</div>';
     panel = root.querySelector('.ffd-panel');
     toggle = root.querySelector('.ffd-toggle');

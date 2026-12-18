@@ -177,7 +177,7 @@
   // Everything personal on this device. Language, layout and a visitor's own API keys stay.
   function clearAll() {
     try {
-      var doomed = [META_KEY, 'rk_watchlist_v2', 'rk_watchlist', 'rk_taste_v1', 'rk_rated_films'];
+      var doomed = [META_KEY, 'rk_watchlist_v2', 'rk_watchlist', 'rk_taste_v1', 'rk_rated_films', 'ff_notify'];
       COLLECTIONS.forEach(function (c) { doomed.push(PREFIX + c); });
       for (var i = 0; i < localStorage.length; i++) {
         if (localStorage.key(i).indexOf(REVIEW_PREFIX) === 0) doomed.push(localStorage.key(i));
@@ -214,7 +214,7 @@
   // A film's reviews, oldest first. type null: don't tell films and series apart.
   function reviewsFor(id, type) {
     return list('reviews').map(function (x) { return x.value; }).filter(function (r) {
-      return r.movieId === id && (!type || !r.type || r.type === type);
+      return r && r.movieId === id && (!type || !r.type || r.type === type);   // a bad stored row is skipped, not fatal
     });
   }
 

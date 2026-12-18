@@ -6,10 +6,23 @@
 # Secrets (set once via CLI):
 #   npx wrangler secret put TMDB_KEY --name ratingkino-sync
 #   npx wrangler secret put OMDB_KEY --name ratingkino-sync
+#   npx wrangler secret put RESEND_API_KEY --name ratingkino-sync   (email; see [vars])
+#   npx wrangler secret put MAIL_SECRET --name ratingkino-sync      (the same value as on the Pages project,
+#     32 characters or more; the jobs check this against the live site and send nothing if it differs)
+#   npx wrangler secret put MAIL_POSTAL --name ratingkino-sync      (digest only: a business address or PO box)
+#   npx wrangler secret put SYNC_KEY --name ratingkino-sync         (any long random text. Opens the manual trigger:
+#     curl -H "X-Sync-Key: <it>" 'https://<the Worker>/sync-now?phase=rx'. Without it the route answers 404)
 
 name              = "ratingkino-sync"
 main              = "sync-worker.js"
 compatibility_date = "2024-11-01"
+
+# Email (functions/_lib/mail.js). Each kind is off until its switch is "on" and both secrets exist; the digest
+# also needs the secret MAIL_POSTAL, the postal address marketing email must carry. Keep equal to wrangler.toml's [vars].
+[vars]
+MAIL_ALERTS = "off"
+MAIL_DIGEST = "off"
+MAIL_FROM   = "FindFilm.ai <hello@findfilm.ai>"
 
 [triggers]
 # Three cron triggers — one per enrichment phase, 5 minutes apart.
@@ -19,8 +32,12 @@ compatibility_date = "2024-11-01"
 # Trailer arcs (00:20): FF Bot's arc for each Trending / Top Rated title's trailer
 # Vibe index (00:30): the new releases into vibe search's Vectorize index (syncVibeIndex)
 # Preview cards (00:40): the Trending / Top Rated titles' link-preview images, drawn ahead (syncPreviewCards)
-# Every minute: deletes expired guest-data transfers (sweepTransfers); the privacy page promises ten minutes
-crons = ["55 23 * * *", "0 0 * * *", "5 0 * * *", "10 0 * * *", "20 0 * * *", "30 0 * * *", "40 0 * * *", "* * * * *"]
+# Every minute: deletes expired guest-data transfers (sweepTransfers); the privacy page promises ten minutes.
+#   Also unconfirmed email signups after 48 hours, and sends confirmations that had to wait (sweepMail)
+# Alerts (daily 14:00, leftovers 15:00): "Tell me when it's streaming" emails (alertJob)
+# Digest (Fridays 15:00, again 16:00 for whoever the first run missed): digestJob. Write FRI, not a number:
+#   Cloudflare counts 1 as Sunday, and sync-worker.js compares these strings exactly.
+crons = ["55 23 * * *", "0 0 * * *", "5 0 * * *", "10 0 * * *", "20 0 * * *", "30 0 * * *", "40 0 * * *", "* * * * *", "0 14 * * *", "0 15 * * *", "0 15 * * FRI", "0 16 * * FRI"]
 
 [[kv_namespaces]]
 binding = "MOVIES_CACHE"
@@ -36,7 +53,7 @@ binding = "AI"
 binding    = "VECTORIZE"
 index_name = "findfilm-films"
 
-# The accounts database, for sweepTransfers only (wrangler.toml binds the same one).
+# The accounts database, for sweepTransfers and email signups (wrangler.toml binds the same one).
 [[d1_databases]]
 binding       = "USERS"
 database_name = "findfilm-users"
@@ -45,8 +62,13 @@ database_id   = "0ddde35c-7cec-4ef9-bf81-e4ffa682abb3"
 # Dev only, never deployed: the Worker against the preview index and the preview
 # KV, to try a change to the nightly jobs without touching production:
 #   npx wrangler dev --config sync-worker.toml --env preview --test-scheduled --port 8793
-#   curl 'http://127.0.0.1:8793/sync-now?phase=vibe'
+#   curl -H "X-Sync-Key: <SYNC_KEY in .dev.vars>" 'http://127.0.0.1:8793/sync-now?phase=vibe'
 # (TMDB_KEY comes from the repo's .dev.vars.)
+[env.preview.vars]
+MAIL_ALERTS = "off"
+MAIL_DIGEST = "off"
+MAIL_FROM   = "FindFilm.ai <hello@findfilm.ai>"
+
 [[env.preview.kv_namespaces]]
 binding = "MOVIES_CACHE"
 id      = "c2367fa6be864a4c9e6e4a4f4d8d66c5"   # ratingkino-preview-cache

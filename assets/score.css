@@ -1,34 +1,23 @@
 /* ═══════════════════════════════════════
    The FindFilm score's first-exposure tip (FFScore.introduce, /assets/score.js).
-   SHARED by / (Classic) and /cinematic/. Linked as ?v=<8-char content hash>.
+   SHARED by / (Classic) and /cinematic/. Needs /assets/ff-ui.css. Linked as ?v=<8-char content hash>.
    ═══════════════════════════════════════ */
 .ffsc-tip {
-  position: fixed; z-index: 11000;
-  width: min(290px, calc(100vw - 24px));
-  padding: 12px 14px;
-  color: #fff;
-  background: rgba(16, 16, 22, 0.98);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 12px;
-  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.65);
+  position: fixed; z-index: 11000; box-sizing: border-box;
+  width: min(300px, calc(100vw - 24px)); padding: 14px 16px;
+  border: 1px solid var(--ff-line-2); border-radius: var(--ff-r); background: var(--ff-raised);
+  color: var(--ff-ink); font: 400 14px/1.45 var(--ff-ui); text-align: start;
   opacity: 0; transform: translateY(4px);
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition: opacity var(--ff-fast) ease, transform var(--ff-fast) ease;
 }
 .ffsc-tip.show { opacity: 1; transform: none; }
-.ffsc-tip p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; }
-.ffsc-tip button {
-  display: block; margin-inline-start: auto; min-height: 32px; padding: 0 14px;
-  font: inherit; font-size: 13px; font-weight: 600; color: #000;
-  background: #fff; border: 0; border-radius: 999px; cursor: pointer;
-}
+.ffsc-tip p { margin: 0 0 12px; }
+.ffsc-tip button { display: flex; margin-inline-start: auto; }
+/* The arrow, at the x that score.js measured. */
 .ffsc-tip::after {
-  content: ''; position: absolute; left: var(--ffsc-arrow, 50%);
-  width: 10px; height: 10px; margin-left: -5px;
-  background: inherit; border: 1px solid rgba(255, 255, 255, 0.14);
-  transform: rotate(45deg);
+  content: ""; position: absolute; left: var(--ffsc-arrow, 50%); width: 10px; height: 10px; margin-left: -5px;
+  border: 1px solid var(--ff-line-2); background: inherit; transform: rotate(45deg);
 }
 .ffsc-tip.is-above::after { bottom: -6px; border-top: 0; border-left: 0; }
 .ffsc-tip.is-below::after { top: -6px; border-bottom: 0; border-right: 0; }
-@media (prefers-reduced-motion: reduce) {
-  .ffsc-tip { transform: none; transition: opacity 0.18s ease; }
-}
+@media (prefers-reduced-motion: reduce) { .ffsc-tip { transform: none; } }

@@ -6,14 +6,13 @@
    and the others keep their proportions. Two other runtimes carry the same
    formula: unifiedRating() in tv/index.html and score() in functions/og/[[path]].js.
 
-   window.FFScore: value · parts · mix · fromOmdb · seen · introduce · introduceWhenStill
+   window.FFScore: value · parts · mix · num · runtime · fromOmdb · seen · introduce · explained
    Ratings are { imdb: 0–10, rt: 0–100, mc: 0–100 }; a movie object from either
    page already has that shape.
 
+   Needs /assets/ff-ui.css and /assets/score.css (the tip only).
    Loaded synchronously in <head> by both documents as ?v=<8-char content hash>.
-   The SW serves /assets/* stale-while-revalidate, so after editing this file
-   recompute the hash and bump ?v= in index.html and cinematic/index.html:
-     shasum -a 256 assets/score.js | cut -c1-8
+   After editing run: node tools/hash-assets.mjs
    ═══════════════════════════════════════ */
 (function () {
   'use strict';
@@ -44,12 +43,27 @@
     return have.reduce(function (sum, s) { return sum + Number(r[s.key]) * s.toTen * s.weight; }, 0) / total;
   }
 
-  // "50% IMDb · 25% Rotten Tomatoes · 25% Metacritic"; '' with fewer than two sources.
+  // "50% IMDb, 25% Rotten Tomatoes, and 25% Metacritic"; '' with fewer than two sources.
   function mix(r, locale) {
     var list = parts(r);
     if (list.length < 2) return '';
     var pct = new Intl.NumberFormat(locale, { style: 'percent' });
-    return list.map(function (p) { return pct.format(p.share) + ' ' + p.name; }).join(' · ');
+    return new Intl.ListFormat(locale, { type: 'conjunction' }).format(list.map(function (p) { return pct.format(p.share) + ' ' + p.name; }));
+  }
+
+  // Every score and running time on the site is written by these two, the way the language writes it
+  // ("8.4", "8,4"; "2h 28m", "2 год 28 хв"), always in the digits the rest of the page uses.
+  function num(n, locale) {
+    try { return new Intl.NumberFormat(locale || undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1, numberingSystem: 'latn' }).format(n); }
+    catch (e) { return Number(n).toFixed(1); }
+  }
+  function runtime(minutes, locale) {
+    var h = Math.floor(minutes / 60), m = Math.round(minutes % 60);
+    function part(n, unit) {   // narrow only in English: elsewhere it is wrong ("2h 16min") or unreadable ("2г 16х")
+      try { return new Intl.NumberFormat(locale || undefined, { style: 'unit', unit: unit, unitDisplay: /^en/.test(locale || 'en') ? 'narrow' : 'short', numberingSystem: 'latn' }).format(n); }
+      catch (e) { return n + unit.charAt(0); }
+    }
+    return [h ? part(h, 'hour') : '', m || !h ? part(m, 'minute') : ''].filter(Boolean).join(/^zh/.test(locale) ? '' : ' ');
   }
 
   // An OMDb answer → ratings; null when it has none of the three.
@@ -80,6 +94,7 @@
     p.textContent = text;
     var btn = document.createElement('button');
     btn.type = 'button';
+    btn.className = 'fx-btn';
     btn.textContent = gotIt;
     el.appendChild(p);
     el.appendChild(btn);
@@ -115,19 +130,10 @@
     addEventListener('resize', close);
   }
 
-  // For a score inside a sheet that is still sliding in: waits until getAnchor()'s element stops
-  // moving. getAnchor returns null once the sheet has closed or moved on.
-  function introduceWhenStill(getAnchor, text, gotIt) {
-    var tries = 0, lastTop = null;
-    (function check() {
-      var el = seen() ? null : getAnchor();
-      if (!el || ++tries > 24) return;
-      var top = el.getBoundingClientRect().top;
-      if (lastTop !== null && Math.abs(top - lastTop) < 1) { introduce(el, text, gotIt); return; }
-      lastTop = top;
-      setTimeout(check, 150);
-    })();
+  // The film's own page spells out what the number is made of, so a browser that has been there needs no tip.
+  function explained() {
+    try { localStorage.setItem(SEEN_KEY, '1'); } catch (e) {}
   }
 
-  window.FFScore = { value: value, parts: parts, mix: mix, fromOmdb: fromOmdb, seen: seen, introduce: introduce, introduceWhenStill: introduceWhenStill };
+  window.FFScore = { value: value, parts: parts, mix: mix, num: num, runtime: runtime, fromOmdb: fromOmdb, seen: seen, introduce: introduce, explained: explained };
 })();

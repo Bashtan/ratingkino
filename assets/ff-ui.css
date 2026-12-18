@@ -1,0 +1,203 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   FindFilm design system: fonts, tokens and shared parts. Linked by every page
+   (Classic, Cinematic, the trust pages, /pitch/, /tv/), before its own styles.
+
+   The idea: the hero is a projected film frame and the search line sits where
+   a subtitle would. Everything around it stays quiet.
+
+   Colour rules
+     --ff-lamp   projector amber. Only: the one main button of a view, active or
+                 saved states, and scores of 8.0 or more. Never decoration.
+     Everything else is ink on near-black, separated by hairlines. No gradients
+     except the scrims that keep text readable over a film still.
+   Type rules
+     .fx-d   film titles and section headings, nothing smaller than 20px
+     .fx-n   numbers and facts: years, runtimes, scores, counts
+     body    everything else, sentence case, no letter-spacing
+   Shared names start with fx-. After editing run: node tools/hash-assets.mjs
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Google Fonts subsets, self-hosted (licence: fonts/OFL.txt). Arabic and Chinese
+   use the system faces named in the stacks below. */
+@font-face { font-family: 'FF Display'; src: url(/assets/fonts/noto-serif-display-latin.woff2) format('woff2'); font-weight: 400 600; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'FF Display'; src: url(/assets/fonts/noto-serif-display-latin-ext.woff2) format('woff2'); font-weight: 400 600; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'FF Display'; src: url(/assets/fonts/noto-serif-display-cyrillic.woff2) format('woff2'); font-weight: 400 600; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'FF Text'; src: url(/assets/fonts/golos-text-latin.woff2) format('woff2'); font-weight: 400 600; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'FF Text'; src: url(/assets/fonts/golos-text-latin-ext.woff2) format('woff2'); font-weight: 400 600; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'FF Text'; src: url(/assets/fonts/golos-text-cyrillic.woff2) format('woff2'); font-weight: 400 600; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'FF Num'; src: url(/assets/fonts/martian-mono-latin.woff2) format('woff2'); font-weight: 400 500; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'FF Num'; src: url(/assets/fonts/martian-mono-latin-ext.woff2) format('woff2'); font-weight: 400 500; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'FF Num'; src: url(/assets/fonts/martian-mono-cyrillic.woff2) format('woff2'); font-weight: 400 500; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+/* Same width as the web font, so the headline doesn't reflow when it arrives. */
+@font-face { font-family: 'FF Display Fallback'; src: local('Georgia'), local('Times New Roman'); size-adjust: 87%; ascent-override: 123%; descent-override: 34%; }
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --ff-canvas: #09090B;
+  --ff-card: #121215;
+  --ff-raised: #1A1A1F;      /* hover, inputs, chips on a card */
+  --ff-line: rgba(255, 255, 255, 0.08);
+  --ff-line-2: rgba(255, 255, 255, 0.18);   /* hover and button edges */
+  --ff-line-3: rgba(255, 255, 255, 0.36);   /* the only edge of a text field: 3:1 */
+  --ff-scrim: rgba(0, 0, 0, 0.64);
+  --ff-fill: rgba(255, 255, 255, 0.05);
+  --ff-fill-2: rgba(255, 255, 255, 0.09);
+
+  /* Ink. Contrast on canvas / card / raised */
+  --ff-ink: #F4F4F0;         /* 18 / 17 / 16 */
+  --ff-ink-2: #ABA69C;       /* 8.2 / 7.7 / 7.1 */
+  --ff-ink-3: #8F8A81;       /* 5.8 / 5.4 / 5.0: captions, credits */
+
+  /* Accent */
+  --ff-lamp: #F0A93B;
+  --ff-lamp-hi: #FFC164;
+  --ff-on-lamp: #1B1204;     /* never white on amber */
+  --ff-lamp-wash: rgba(240, 169, 59, 0.12);
+  --ff-ok: #8CC6A0;
+  --ff-bad: #F2806F;
+
+  /* Type */
+  --ff-display: 'FF Display', 'FF Display Fallback', 'Songti SC', 'Noto Serif SC', 'Geeza Pro', 'Noto Naskh Arabic', serif;
+  --ff-ui: 'FF Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans Arabic', sans-serif;
+  --ff-num: 'FF Num', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Shape: posters and stills are nearly square-cornered, controls a little softer */
+  --ff-r-img: 4px;
+  --ff-r: 8px;
+  --ff-r-bar: 10px;
+  --ff-r-sheet: 14px;
+
+  /* Motion answers an action. Transform and opacity only. */
+  --ff-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ff-fast: 160ms;
+  --ff-slow: 320ms;
+}
+
+/* The number face has no Arabic letters: they come from the text's own faces, not from Courier New. */
+:root:lang(ar) { --ff-num: 'FF Num', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Arabic', 'Geeza Pro', sans-serif; }
+
+html { background: var(--ff-canvas); }
+/* Film grain, 2 to 3%: on the canvas only, never an overlay (no compositing cost). */
+body { min-height: 100svh; background: var(--ff-canvas) url(/assets/grain.png); color: var(--ff-ink); font-family: var(--ff-ui); }
+
+/* ── Type ────────────────────────────────────────────────────────────────── */
+.fx-d { font-family: var(--ff-display); font-weight: 500; line-height: 1.02; letter-spacing: -0.005em; text-wrap: balance; }
+.fx-d:lang(sv), .fx-d:lang(nb) { font-weight: 600; }   /* at 500 the ring over å is a hairline that disappears */
+.fx-n { font-family: var(--ff-num); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.fx-top { color: var(--ff-lamp); }               /* a score of 8.0 or more */
+html:lang(ar) *, [dir="rtl"] * { letter-spacing: 0 !important; }   /* spacing breaks joined letters */
+.fx-d:lang(zh), .fx-d:lang(ar) { line-height: 1.25; }   /* :lang() also matches zh-CN */
+
+/* ── Focus ───────────────────────────────────────────────────────────────── */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--ff-lamp); outline-offset: 2px; }
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+.fx-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  box-sizing: border-box; min-height: 44px; padding: 0 18px; margin: 0;
+  border: 1px solid var(--ff-line-2); border-radius: var(--ff-r); background: transparent;
+  color: var(--ff-ink); font: 500 14.5px/1.2 var(--ff-ui); text-align: center; text-decoration: none; cursor: pointer;
+  transition: background-color var(--ff-fast), border-color var(--ff-fast), color var(--ff-fast), transform var(--ff-fast);
+}
+.fx-btn svg, .fx-chip svg, .fx-icbtn svg { flex: none; display: block; }
+.fx-btn:active { transform: scale(0.98); }
+.fx-btn[disabled] { opacity: 0.5; cursor: default; }
+.fx-btn--main { background: var(--ff-lamp); border-color: var(--ff-lamp); color: var(--ff-on-lamp); font-weight: 600; }
+.fx-btn[aria-pressed="true"] { border-color: var(--ff-lamp); color: var(--ff-lamp); }
+.fx-btn[aria-pressed="true"] svg { fill: currentColor; }
+.fx-icbtn {
+  display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: var(--ff-r); background: transparent; color: var(--ff-ink-2); cursor: pointer;
+  transition: background-color var(--ff-fast), color var(--ff-fast);
+}
+.fx-chip {
+  display: inline-flex; align-items: center; gap: 8px; flex: none; box-sizing: border-box; min-height: 38px; padding: 0 14px; margin: 0;
+  border: 1px solid var(--ff-line-2); border-radius: var(--ff-r); background: rgba(9, 9, 11, 0.45);
+  color: var(--ff-ink); font: 400 14px/1.2 var(--ff-ui); white-space: nowrap; cursor: pointer;
+  transition: background-color var(--ff-fast), border-color var(--ff-fast), color var(--ff-fast);
+}
+.fx-chip[aria-pressed="true"], .fx-chip.active { border-color: var(--ff-lamp); color: var(--ff-lamp); }
+.fx-link { min-height: 44px; padding: 12px 0; border: 0; background: none; color: var(--ff-ink-2); font: 400 14px/1.3 var(--ff-ui); text-decoration: underline; text-decoration-color: var(--ff-line-2); text-underline-offset: 4px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .fx-btn:not([disabled]):hover { background: var(--ff-raised); border-color: var(--ff-line-3); }
+  .fx-btn--main:not([disabled]):hover { background: var(--ff-lamp-hi); border-color: var(--ff-lamp-hi); }
+  .fx-icbtn:hover { background: var(--ff-fill-2); color: var(--ff-ink); }
+  .fx-chip:hover { background: var(--ff-raised); border-color: var(--ff-line-3); }
+  .fx-link:hover { color: var(--ff-ink); text-decoration-color: currentColor; }
+}
+@media (max-width: 768px), (pointer: coarse) { .fx-chip { min-height: 44px; } }
+
+/* ── Fields ──────────────────────────────────────────────────────────────── */
+.fx-field { box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--ff-line-3); border-radius: var(--ff-r); background: var(--ff-card); color: var(--ff-ink); font: 400 16px/1.3 var(--ff-ui); }
+.fx-field::placeholder { color: var(--ff-ink-3); opacity: 1; }
+.fx-field[aria-invalid="true"] { border-color: var(--ff-bad); }
+.fx-field:-webkit-autofill { -webkit-text-fill-color: var(--ff-ink); box-shadow: 0 0 0 60px var(--ff-card) inset; }
+.fx-msg { margin: 8px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--ff-ink-2); }
+.fx-msg--bad { color: var(--ff-bad); }
+
+/* ── Section heading row ─────────────────────────────────────────────────── */
+.fx-head { display: flex; align-items: baseline; gap: 18px; margin: 28px 0 14px; }
+.fx-head > :first-child { margin-inline-end: auto; }
+.fx-head h2 { margin: 0; font-size: clamp(27px, 2.7vw, 38px); }
+@media (max-width: 350px) { .fx-head h2 { font-size: 22px; } }   /* "Tonight's Three" and its link share one line */
+
+/* ── Posters: always 2:3, with the title when there is no picture ────────── */
+.fx-poster { position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--ff-r-img); background: var(--ff-raised); }
+.fx-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fx-poster--none { display: flex; align-items: flex-end; padding: 12px; border: 1px solid var(--ff-line); box-sizing: border-box; color: var(--ff-ink-2); font: 500 18px/1.1 var(--ff-display); }
+
+/* ── Facts line: year, runtime, score. Spacing separates them, not dots.
+   A word among them ("TV show") gets .fx-word: the number face is for figures ── */
+.fx-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; color: var(--ff-ink-2); font: 400 12px/1.4 var(--ff-num); font-variant-numeric: tabular-nums; }
+.fx-facts b { color: var(--ff-ink); font-weight: 500; }
+.fx-facts b.fx-top { color: var(--ff-lamp); }
+.fx-facts .fx-word { font-family: var(--ff-ui); }
+
+/* ── Ratings: the bar's thickness is the source's weight in the score ────── */
+.fx-score { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; padding: 18px 0; border-block: 1px solid var(--ff-line); }
+.fx-score-big { font: 400 62px/1 var(--ff-num); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: var(--ff-ink); }
+.fx-score-big.fx-top { color: var(--ff-lamp); }
+.fx-score-lbl { display: block; margin-top: 6px; font-size: 13px; color: var(--ff-ink-2); }
+.fx-bar { display: grid; grid-template-columns: minmax(84px, 124px) minmax(40px, 1fr) 46px; gap: 12px; align-items: center; padding: 5px 0; font-size: 13.5px; line-height: 1.25; }
+.fx-bar i { display: block; height: 4px; background: var(--ff-fill-2); }
+.fx-bar i::before { content: ""; display: block; height: 100%; width: var(--v, 0%); background: var(--ff-ink); }
+.fx-bar--half i { height: 8px; }
+.fx-bar .fx-n { text-align: end; font-size: 13px; }
+@media (max-width: 360px) { .fx-score { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+
+/* ── Loading ─────────────────────────────────────────────────────────────── */
+.fx-skel { position: relative; overflow: hidden; background: var(--ff-card); border-radius: var(--ff-r-img); }
+.fx-skel::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.055) 50%, transparent 70%); transform: translateX(-100%); animation: fx-shimmer 1.6s linear infinite; }
+@keyframes fx-shimmer { to { transform: translateX(100%); } }
+
+/* ── Dialogs: centred box on a computer, bottom sheet on a phone ─────────── */
+.fx-layer { position: fixed; inset: 0; z-index: 250; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; background: var(--ff-scrim); opacity: 0; visibility: hidden; transition: opacity var(--ff-slow), visibility 0s var(--ff-slow); }
+.fx-layer.open { opacity: 1; visibility: visible; transition: opacity var(--ff-slow); }
+.fx-box { position: relative; display: flex; flex-direction: column; box-sizing: border-box; width: min(940px, 100%); max-height: min(90svh, 100%); overflow: hidden; border: 1px solid var(--ff-line-2); border-radius: var(--ff-r-bar); background: var(--ff-card); transform: translateY(12px); transition: transform var(--ff-slow) var(--ff-ease); }
+.fx-layer.open .fx-box { transform: none; }
+.fx-box-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 16px 0; padding-inline: 24px 16px; }
+.fx-box-head h2 { margin: 0; font-size: clamp(28px, 3vw, 38px); }
+.fx-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+@media (max-width: 768px) {
+  .fx-layer { align-items: flex-end; padding: 0; }
+  .fx-box { width: 100%; max-height: min(92svh, 92%); border-width: 1px 0 0; border-radius: var(--ff-r-sheet) var(--ff-r-sheet) 0 0; padding-bottom: env(safe-area-inset-bottom); transform: translateY(100%); }
+  .fx-box-head { padding-block: 14px 0; padding-inline: 16px 8px; }
+}
+/* body only: with overflow on <html> as well, a sticky header scrolls away behind the dialog */
+html.fx-locked body { overflow: hidden; }
+
+.fx-vh { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+}
+/* Windows high contrast: the system's colours win, so what we say with a colour is said with theirs.
+   !important, because the files after this one colour their own pressed buttons. */
+@media (forced-colors: active) {
+  .fx-btn--main { forced-color-adjust: none; }
+  .fx-chip[aria-pressed="true"], .fx-chip.active, .fx-btn[aria-pressed="true"], .fx-icbtn[aria-pressed="true"], button.ffd-toggle.on { forced-color-adjust: none; background: Highlight !important; border-color: Highlight !important; color: HighlightText !important; }
+  .fx-bar i { border: 1px solid CanvasText; }
+  .fx-bar i::before { forced-color-adjust: none; background: CanvasText; }
+}

@@ -7,8 +7,8 @@
  * Graph / Twitter Card tags without running JavaScript, so every shared title
  * used to preview as the site itself. For a deep link this rewrites those tags
  * in the static index.html (HTMLRewriter) with the title's name, year and plot
- * from TMDB, and points the image at its 1200×630 card (backdrop, poster and
- * FindFilm score, drawn by functions/og/[[path]].js). Every other request to
+ * from TMDB, and points the image at its wide Share Card (1200×630: backdrop,
+ * poster and FindFilm score, drawn by functions/og/[[path]].js). Every other request to
  * "/" passes straight through.
  *
  * - Every visitor gets the same HTML: no user-agent sniffing, so any crawler works.
@@ -20,7 +20,7 @@
  */
 
 const SITE        = 'https://findfilm.ai';
-const CARD_VERSION = 'v2';                               // functions/og/[[path]].js's CARD_VERSION
+const CARD_VERSION = 'v3';                               // functions/og/[[path]].js's CARD_VERSION
 const OG_TTL_SEC  = 7 * 86400;
 const OG_WAIT_MS  = 1500;
 const DESC_MAX    = 200;

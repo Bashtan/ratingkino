@@ -1,25 +1,39 @@
 /**
- * Cloudflare Pages Function — /og/v2/<movie|tv>/<id>.jpg: a title's link-preview card.
+ * Cloudflare Pages Function — a title's Share Card, drawn on request:
+ *   /og/v3/<movie|tv>/<id>.jpg        wide, 1200×630   (link previews, the share sheet)
+ *   /og/v3/<movie|tv>/<id>-tall.jpg   tall, 1080×1920  (Stories, Reels, TikTok)
+ * Both take ?lang=<site language>.
  *
- * functions/index.js points og:image / twitter:image of a shared title at this
- * route. The card is 1200×630 (the 1.91:1 that X, Facebook, LinkedIn and Slack
- * show uncropped): the TMDB backdrop, darkened, behind the poster, the title in
- * the site's Montserrat, year · genres · runtime, and the FindFilm score with
- * its sources: 50% IMDb, 25% Rotten Tomatoes, 25% Metacritic (FFScore in assets/score.js).
+ * functions/index.js points og:image / twitter:image of a shared title at the
+ * wide one (1.91:1: X, Facebook, LinkedIn and Slack show it uncropped), and
+ * assets/share-card.js shows both. On the card: the TMDB backdrop, darkened; the
+ * poster; the title; year and runtime; the FindFilm score (50% IMDb, 25% Rotten
+ * Tomatoes, 25% Metacritic: FFScore in assets/score.js) with the sources it has.
+ * The look is assets/ff-ui.css's: amber only on a score of 8.0 or more.
  *
- * Pipeline: TMDB (+ OMDb for IMDb / Rotten Tomatoes / Metacritic) → an element
- * tree → satori (layout + text as paths → SVG) → resvg (SVG → RGBA pixels) →
- * mozjpeg (JPEG, ~100–200 KB, small enough for WhatsApp). The three WebAssembly
- * engines are bundled by wrangler from package.json's dependencies; the fonts
- * are static assets (assets/og/*.ttf, read through env.ASSETS).
+ * Pipeline: TMDB (+ OMDb for the three scores) → satori turns the text column
+ * into SVG paths → an SVG put together here (pictures, veil, text) → resvg
+ * (pixels) → mozjpeg (JPEG). The three WebAssembly engines are bundled by
+ * wrangler from package.json's dependencies; the fonts are static assets
+ * (assets/og/*.ttf, read through env.ASSETS).
+ * The pictures stay out of satori on purpose: it wraps every box in full-size
+ * masks, which took resvg to 128 MB for the wide card alone. A Worker has 128 MB
+ * for everything, and the tall card has 2.7 times the pixels.
  *
- * - A finished card is kept in KV for a week (`ogimg:<version>:<type>:<id>`) and in
- *   the colo's cache. To redraw them all, bump CARD_VERSION here and in
- *   functions/index.js, the share buttons' /og/ URL in both pages, and CARD_URL and
- *   CARD_KV in sync-worker.js. An older version's URL redirects to the current one.
- * - Missing pieces degrade: no backdrop → the brand gradient; no poster → the
- *   text takes the width; no score → a "coming" date or a plain tagline; a title
- *   the fonts can't draw (CJK, Arabic, …) is left off the card (og:title has it).
+ * - A finished card is kept in KV for a week and in the colo's cache. The KV key is
+ *   `ogimg:<version>:<type>:<id>`, plus `:tall` and `:<lang>` where they apply.
+ *   sync-worker.js looks the plain form up, so don't change it on its own.
+ *   To redraw them all, bump CARD_VERSION here, in functions/index.js and in
+ *   assets/share-card.js, the pages' own /og/ URLs, and CARD_URL and CARD_KV in
+ *   sync-worker.js. An older version's URL redirects to the current one.
+ *   One drawn while something couldn't be fetched is kept for an hour only.
+ * - Missing pieces degrade: no backdrop → the plain canvas; no poster → the text
+ *   takes the width; no score → no score line; not out yet → its release date instead of
+ *   the year.
+ * - ?lang= localises the title, poster and lines (LANGS). The fonts draw Latin, Greek
+ *   and Cyrillic: Arabic and Chinese get the English card, and a title they can't
+ *   draw falls back to the English one, or is left off (og:title and the poster
+ *   have it).
  * - Anything that fails (unknown id, adult title, TMDB down, a render error)
  *   redirects to the site's default card, which is never cached.
  */
@@ -32,59 +46,103 @@ import resvgWasm from '@resvg/resvg-wasm/index_bg.wasm';
 import encodeJpeg, { init as initJpeg } from '@jsquash/jpeg/encode.js';
 import jpegWasm from '@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm';
 
-const CARD_VERSION = 'v2';
-const W = 1200, H = 630;
+const CARD_VERSION = 'v3';
 const TTL_SEC      = 7 * 86400;
-const FALLBACK     = 'https://findfilm.ai/assets/og-image.jpg?v=f27f1f6e';
+const RETRY_SEC    = 3600;       // a card drawn while a picture or the critics' scores couldn't be fetched
+const FALLBACK     = 'https://findfilm.ai/assets/og-image.jpg?v=cec01621';
 const IMG          = 'https://image.tmdb.org/t/p/';
-const FONTS = [
-  ['Montserrat', 700, 'Montserrat-Bold.ttf'],
-  ['Montserrat', 900, 'Montserrat-Black.ttf'],
-  ['Inter',      500, 'Inter-Medium.ttf'],
-  ['Inter',      600, 'Inter-SemiBold.ttf'],
-];
-// What Montserrat and Inter can both draw: Latin (+ extended, Vietnamese),
-// Cyrillic, punctuation and the usual symbols.
-const DRAWABLE = /^[\u0000-\u024F\u0300-\u036F\u0400-\u04FF\u1E00-\u1EFF\u2000-\u206F\u20A0-\u20BF\u2100-\u214F]*$/;
+// Good answers are shared between a title's cards for a day. Never an error: "over the daily limit" would last as long.
+const KEPT         = { cacheEverything: true, cacheTtlByStatus: { '200-299': 86400, '300-599': -1 } };
 
-const INK    = '#0d0020';
-const VIOLET = '#A78BFA';
-const STAR   = 'data:image/svg+xml;base64,' + btoa(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FBBF24" d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5 1.4-7.1-5.3-5 7.2-.9z"/></svg>');
+// assets/ff-ui.css's colours and faces.
+const CANVAS = '#09090B', INK = '#F4F4F0', INK_2 = '#ABA69C', LAMP = '#F0A93B';
+const TOP_SCORE = 8;
+const FONTS = [
+  ['Display', 500, 'display-500.ttf'],   // Noto Serif Display, 62.5% width
+  ['Text',    400, 'text-400.ttf'],      // Golos Text
+  ['Text',    600, 'text-600.ttf'],
+  ['Num',     500, 'num-500.ttf'],       // Martian Mono, 75% width
+];
+// What the display face can draw: Latin, Greek, Cyrillic, punctuation, the usual symbols.
+const DRAWABLE = /^[ -~ -ͷ΄-ϡЀ-ԯḀ-῾ -⁤⁰-₎₠-₿℀-⅏]*$/;
+
+// Sizes are in the card's own pixels. `titles`: font sizes to try, largest first.
+const FORMATS = {
+  wide: {
+    w: 1200, h: 630, pad: 56, poster: { w: 345, h: 518 }, gap: 49,
+    titles: [112, 104, 96, 88, 80, 72, 64, 56, 48, 42],
+    facts: 29, score: 128, small: 23, mark: 28, spaces: { facts: 20, score: 32, small: 26, mark: 34 },
+  },
+  tall: {
+    // The apps draw their own controls over the top 250px and the bottom 320px.
+    w: 1080, h: 1920, pad: 96, top: 270, bottom: 1600, poster: { w: 560, h: 840 }, posterMin: 540, gap: 52,
+    titles: [148, 136, 124, 112, 100, 90, 80, 70, 60, 52],
+    facts: 42, score: 176, small: 34, mark: 40, spaces: { facts: 28, score: 40, small: 34, mark: 44 },
+  },
+};
+
+// The site's languages these fonts can draw. Durations and seasons read as in
+// assets/i18n.js (cin.dur.*, cin.n.seasons.*).
+const LANGS = {
+  en: { tmdb: 'en-US', intl: 'en-GB', hm: '{h}h {m}m',          h: '{h}h',    m: '{m}m',    seasons: { one: '{n} season', other: '{n} seasons' },
+        from: 'from {list}',      out: 'Out {date}' },
+  es: { tmdb: 'es-ES', intl: 'es-ES', hm: '{h} h {m} min',      h: '{h} h',   m: '{m} min', seasons: { one: '{n} temporada', other: '{n} temporadas' },
+        from: 'según {list}',     out: 'Estreno: {date}' },
+  fr: { tmdb: 'fr-FR', intl: 'fr-FR', hm: '{h} h {m} min',      h: '{h} h',   m: '{m} min', seasons: { one: '{n} saison', other: '{n} saisons' },
+        from: 'd’après {list}',   out: 'Sortie le {date}' },
+  uk: { tmdb: 'uk-UA', intl: 'uk-UA', hm: '{h} год {m} хв',     h: '{h} год', m: '{m} хв',  seasons: { one: '{n} сезон', few: '{n} сезони', many: '{n} сезонів', other: '{n} сезону' },
+        from: 'за даними {list}', out: 'Прем’єра {date}' },
+  de: { tmdb: 'de-DE', intl: 'de-DE', hm: '{h} Std. {m} Min.',  h: '{h} Std.', m: '{m} Min.', seasons: { one: '{n} Staffel', other: '{n} Staffeln' },
+        from: 'laut {list}',      out: 'Ab {date}' },
+  sv: { tmdb: 'sv-SE', intl: 'sv-SE', hm: '{h} tim {m} min',    h: '{h} tim', m: '{m} min', seasons: { one: '{n} säsong', other: '{n} säsonger' },
+        from: 'enligt {list}',    out: 'Premiär {date}' },
+  no: { tmdb: 'no-NO', intl: 'nb-NO', hm: '{h} t {m} min',      h: '{h} t',   m: '{m} min', seasons: { one: '{n} sesong', other: '{n} sesonger' },
+        from: 'ifølge {list}',    out: 'Premiere {date}' },
+};
+const fill = (text, vars) => text.replace(/\{(\w+)\}/g, (all, key) => vars[key] ?? all);
 
 export async function onRequestGet(context) {
   const { request, env, params, waitUntil } = context;
+  const url = new URL(request.url);
   const [version, type, file] = params.path || [];
-  const id = /^(\d{1,10})\.jpg$/.exec(file || '')?.[1];
+  const [, id, tall] = /^([1-9]\d{0,9})(-tall)?\.jpg$/.exec(file || '') || [];
   if (!/^v\d+$/.test(version || '') || (type !== 'movie' && type !== 'tv') || !id) {
     return new Response('Not found', { status: 404 });
   }
+  const asked = (url.searchParams.get('lang') || '').slice(0, 2).toLowerCase();
+  const lang = Object.hasOwn(LANGS, asked) ? asked : 'en';
+  // One address per card, whatever else the query string carries.
+  const path = `/og/${CARD_VERSION}/${type}/${id}${tall || ''}.jpg${lang === 'en' ? '' : `?lang=${lang}`}`;
   if (version !== CARD_VERSION) {   // an unfurl that kept an older image URL
-    return Response.redirect(new URL(`/og/${CARD_VERSION}/${type}/${id}.jpg`, request.url).href, 301);
+    return Response.redirect(new URL(path, url).href, 301);
   }
 
   const cache = caches.default;
-  const cacheKey = new Request(new URL(request.url).origin + `/og/${version}/${type}/${id}.jpg`);
+  const cacheKey = new Request(url.origin + path);
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
 
-  const kvKey = `ogimg:${version}:${type}:${id}`;
-  let jpeg = await env.MOVIES_CACHE?.get(kvKey, 'arrayBuffer').catch(() => null);
+  const kvKey = `ogimg:${CARD_VERSION}:${type}:${id}${tall ? ':tall' : ''}${lang === 'en' ? '' : `:${lang}`}`;
+  // Whether a stored card was whole is stored with it: an unfinished one is kept for an hour, also by whoever gets it second.
+  const kept = await env.MOVIES_CACHE?.getWithMetadata(kvKey, 'arrayBuffer').catch(() => null);
+  let jpeg = kept?.value, whole = kept?.metadata?.whole !== false;
   if (!jpeg) {
+    let card;
     try {
-      jpeg = await drawCard(env, request, type, id);
+      card = await drawCard(env, request, { type, id, lang, format: tall ? 'tall' : 'wide' });
     } catch (err) {
       console.warn(`og card ${type}/${id}: ${err?.message || err}`);
       return Response.redirect(FALLBACK, 302);
     }
-    if (!jpeg) return Response.redirect(FALLBACK, 302);
-    waitUntil(env.MOVIES_CACHE?.put(kvKey, jpeg, { expirationTtl: TTL_SEC }).catch(() => {}));
+    if (!card) return Response.redirect(FALLBACK, 302);
+    ({ jpeg, whole } = card);
+    waitUntil(env.MOVIES_CACHE?.put(kvKey, jpeg, { expirationTtl: whole ? TTL_SEC : RETRY_SEC, metadata: { whole } }).catch(() => {}));
   }
 
   const res = new Response(jpeg, {
     headers: {
       'Content-Type': 'image/jpeg',
-      'Cache-Control': 'public, max-age=86400',
+      'Cache-Control': `public, max-age=${whole ? 86400 : RETRY_SEC}`,
       'Access-Control-Allow-Origin': '*',
     },
   });
@@ -116,174 +174,211 @@ function fonts(env, request) {
 
 /* ── The card ───────────────────────────────────────────────────────────── */
 
-// → the JPEG as an ArrayBuffer, or null for a title that gets no card.
-async function drawCard(env, request, type, id) {
-  const d = await fetchJSON(`https://api.themoviedb.org/3/${type}/${id}?language=en-US&append_to_response=external_ids&api_key=${env.TMDB_KEY}`);
-  const name = (type === 'tv' ? d?.name : d?.title) || '';
-  if (!name || d.adult) return null;
+// → { jpeg: an ArrayBuffer, whole: false if something is missing that may be there later }, or null for a title that gets no card.
+async function drawCard(env, request, { type, id, lang, format }) {
+  const F = FORMATS[format], L = LANGS[lang];
+  const details = language => fetchJSON(`https://api.themoviedb.org/3/${type}/${id}?language=${language}&append_to_response=external_ids&api_key=${env.TMDB_KEY}`);
+  const [en, local] = await Promise.all([details(LANGS.en.tmdb), lang === 'en' ? null : details(L.tmdb).catch(() => null)]);
+  const nameOf = d => (type === 'tv' ? d?.name : d?.title) || '';
+  if (!nameOf(en) || en.adult) return null;
+  const d = local || en;
 
-  const imdbId = d.imdb_id || d.external_ids?.imdb_id;
+  const imdbId = en.imdb_id || en.external_ids?.imdb_id, back = d.backdrop_path || en.backdrop_path, front = d.poster_path || en.poster_path;
   const [od, backdrop, poster, , fontList] = await Promise.all([
-    imdbId ? fetchJSON(`https://www.omdbapi.com/?i=${imdbId}&apikey=${env.OMDB_KEY}`, 2500).catch(() => null) : null,
-    d.backdrop_path ? imageData(IMG + 'w1280' + d.backdrop_path) : null,
-    d.poster_path   ? imageData(IMG + 'w500'  + d.poster_path)   : null,
+    // OMDb's daily allowance is small: the other formats and languages of a title reuse this answer.
+    imdbId ? fetchJSON(`https://www.omdbapi.com/?i=${imdbId}&apikey=${env.OMDB_KEY}`, 2500, KEPT).catch(() => null) : null,
+    picture(back, 'w1280'),
+    picture(front, format === 'tall' ? 'w780' : 'w500'),
     engines(),
     fonts(env, request),
   ]);
+  const whole = !(imdbId && (!od || /limit/i.test(od.Error || ''))) && !(back && !backdrop) && !(front && !poster) && !(lang !== 'en' && !local);
 
-  const svg = await satori(card({
-    title: DRAWABLE.test(name) ? name : '',
-    facts: facts(d, type),
-    score: score(od, d),
-    soon:  upcoming(d, type),
-    backdrop, poster,
-  }), { width: W, height: H, fonts: fontList });
+  const text = await textColumn({
+    title: [nameOf(local), nameOf(en)].find(name => name && DRAWABLE.test(name)) || '',
+    facts: facts({ ...d, runtime: en.runtime || d.runtime }, type, L),   // TMDB's other languages can have another cut's running time
+    score: score(od, en),
+  }, F, L, F.w - 2 * F.pad - (format === 'wide' && poster ? F.poster.w + F.gap : 0), fontList);
 
-  // resvg's objects live in WebAssembly memory: free them, or a warm isolate grows.
-  const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: W }, font: { loadSystemFonts: false } });
-  const image = resvg.render();
+  // resvg's objects live in WebAssembly memory, which never shrinks again. Nothing is awaited until they are
+  // freed, so it holds one card at a time however many are asked for at once.
+  const resvg = new Resvg(compose(format, F, text, backdrop, poster), { font: { loadSystemFonts: false } });
+  let image, data;
   try {
-    const px = image.pixels;
-    return await encodeJpeg({ data: new Uint8ClampedArray(px.buffer, px.byteOffset, px.byteLength), width: image.width, height: image.height },
-                            { quality: 82 });
+    for (const pic of [backdrop, poster]) if (pic) resvg.resolveImage(pic.href, pic.bytes);
+    image = resvg.render();
+    const px = image.pixels;   // a copy
+    data = new Uint8ClampedArray(px.buffer, px.byteOffset, px.byteLength);
   } finally {
-    image.free();
+    image?.free();
     resvg.free();
   }
+  return { jpeg: await encodeJpeg({ data, width: F.w, height: F.h }, { quality: 82 }), whole };
 }
 
-// The element tree satori lays out. Plain objects: { type, props: { style, children } }.
-function card({ title, facts, score, soon, backdrop, poster }) {
-  const textWidth = poster ? 1072 - 334 - 56 : 1072;
-  const size = title.length > 44 ? 50 : title.length > 26 ? 60 : 72;
+// The pictures, the veil that keeps the text readable over any of them, and the text.
+function compose(format, F, text, backdrop, poster) {
+  const { w, h, pad } = F;
+  let posterBox, textX, textY, veil = '', backHeight = h;
+  if (format === 'wide') {
+    posterBox = { x: pad, y: (h - F.poster.h) / 2, ...F.poster };
+    textX = poster ? pad + F.poster.w + F.gap : pad;
+    textY = (h - text.height) / 2;
+    veil = `<rect width="${w}" height="${h}" fill="url(#side)"/><rect width="${w}" height="${h}" fill="url(#foot)"/>`;
+  } else {
+    // Text sits on the bottom of the free area and the poster takes what is left above it.
+    // With no picture at all the text is centred there.
+    textX = pad;
+    textY = poster || backdrop ? F.bottom - text.height : (F.top + F.bottom - text.height) / 2;
+    const posterH = Math.min(F.poster.h, textY - F.gap - F.top);
+    posterBox = { x: pad, y: textY - F.gap - posterH, w: Math.round(posterH * 2 / 3), h: posterH };
+    backHeight = 1240;
+    veil = `<rect width="${w}" height="${backHeight + 1}" fill="url(#down)"/>`;
+  }
+  const image = (pic, x, y, iw, ih, extra = '') =>
+    `<image href="${pic.href}" x="${x}" y="${y}" width="${iw}" height="${ih}" preserveAspectRatio="xMidYMid slice" ${extra}/>`;
+  const stops = list => list.map(([at, alpha]) => `<stop offset="${at}" stop-color="${CANVAS}" stop-opacity="${alpha}"/>`).join('');
+  const p = posterBox, box = `x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="6"`;
 
-  return h('div', { width: W, height: H, display: 'flex', position: 'relative', background: INK, fontFamily: 'Inter', color: '#fff' },
-    backdrop
-      ? h('img', { position: 'absolute', left: 0, top: 0, width: W, height: H, objectFit: 'cover' }, { src: backdrop, width: W, height: H })
-      : h('div', { position: 'absolute', left: 0, top: 0, width: W, height: H,
-                   backgroundImage: 'radial-gradient(circle at 75% 30%, #4c1d95 0%, #1e0a3c 45%, #0d0020 80%)' }),
-    // The photo is darkened where the text sits; the brand gradient needs no veil.
-    backdrop && h('div', { position: 'absolute', left: 0, top: 0, width: W, height: H,
-               backgroundImage: 'linear-gradient(90deg, rgba(13,0,32,0.97) 0%, rgba(13,0,32,0.88) 45%, rgba(13,0,32,0.5) 100%)' }),
-    backdrop && h('div', { position: 'absolute', left: 0, top: 0, width: W, height: H,
-               backgroundImage: 'linear-gradient(0deg, rgba(13,0,32,0.85) 0%, rgba(13,0,32,0) 50%)' }),
-
-    h('div', { position: 'absolute', left: 64, top: 64, width: 1072, height: 502, display: 'flex', alignItems: 'center' },
-      poster && h('img', { width: 334, height: 501, borderRadius: 18, marginRight: 56, objectFit: 'cover',
-                           boxShadow: '0 24px 64px rgba(0,0,0,0.65)', border: '2px solid rgba(255,255,255,0.14)' },
-                  { src: poster, width: 334, height: 501 }),
-
-      h('div', { width: textWidth, height: 501, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' },
-        h('div', { display: 'flex', alignItems: 'center', fontFamily: 'Montserrat', fontWeight: 900, fontSize: 30, letterSpacing: -0.5 },
-          h('span', {}, 'FindFilm'), h('span', { color: VIOLET }, '.ai')),
-
-        h('div', { display: 'flex', flexDirection: 'column' },
-          title && h('div', { display: 'block', fontFamily: 'Montserrat', fontWeight: 900, fontSize: size, lineHeight: 1.06,
-                              letterSpacing: -1, lineClamp: 3, marginBottom: 20 }, title),
-          facts && h('div', { display: 'flex', fontSize: 26, fontWeight: 500, color: 'rgba(255,255,255,0.74)' }, facts)),
-
-        score ? scoreRow(score)
-              : h('div', { display: 'flex', fontSize: 24, fontWeight: 600, color: VIOLET },
-                  soon || 'Ratings · Trailer · Where to watch'))));
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <defs>
+      <linearGradient id="side" x1="0" y1="0" x2="1" y2="0">${stops([[0, 0.94], [0.45, 0.9], [0.78, 0.76], [1, 0.4]])}</linearGradient>
+      <linearGradient id="foot" x1="0" y1="1" x2="0" y2="0">${stops([[0, 0.6], [0.5, 0]])}</linearGradient>
+      <linearGradient id="down" x1="0" y1="0" x2="0" y2="1">${stops([[0, 0.5], [0.4, 0.6], [0.8, 0.92], [1, 1]])}</linearGradient>
+      <clipPath id="poster"><rect ${box}/></clipPath>
+    </defs>
+    <rect width="${w}" height="${h}" fill="${CANVAS}"/>
+    ${backdrop ? image(backdrop, 0, 0, w, backHeight) + veil : ''}
+    ${poster ? `${image(poster, p.x, p.y, p.w, p.h, 'clip-path="url(#poster)"')}<rect ${box} fill="none" stroke="#fff" stroke-opacity="0.1" stroke-width="2"/>` : ''}
+    <g transform="translate(${textX} ${textY})">${text.svg}</g>
+  </svg>`;
 }
 
-function scoreRow({ value, label, chips }) {
-  return h('div', { display: 'flex', alignItems: 'center' },
-    h('img', { width: 58, height: 58, marginRight: 14 }, { src: STAR, width: 58, height: 58 }),
-    h('div', { display: 'flex', fontFamily: 'Montserrat', fontWeight: 900, fontSize: 76, lineHeight: 1, marginRight: 24 }, value),
-    h('div', { display: 'flex', flexDirection: 'column' },
-      h('div', { display: 'flex', fontSize: 17, fontWeight: 600, letterSpacing: 2.4, color: VIOLET, marginBottom: chips.length ? 10 : 0 },
-        label.toUpperCase()),
-      chips.length > 0 && h('div', { display: 'flex' },
-        ...chips.map(([src, val]) => h('div', {
-          display: 'flex', alignItems: 'center', marginRight: 10, padding: '6px 14px', borderRadius: 999,
-          background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.16)', fontSize: 20, fontWeight: 600,
-        }, h('span', { color: 'rgba(255,255,255,0.6)', marginRight: 8 }, src), h('span', {}, val))))));
+/* ── Text ───────────────────────────────────────────────────────────────── */
+
+const TITLE_LINE = 1.04;   // line height of the display face
+const TITLE_LINES = 3;
+
+// The title, facts, score, sources and address, one under another
+// → { svg: what goes inside an <svg>, height }.
+async function textColumn({ title, facts, score }, F, L, width, fontList) {
+  const S = F.spaces;
+  const rest = [
+    facts.length && h('div', { display: 'flex', marginTop: S.facts, fontFamily: 'Num', fontWeight: 500, fontSize: F.facts, lineHeight: 1.2, color: INK_2 },
+      ...facts.map((fact, i) => h('div', { marginLeft: i ? F.facts : 0 }, fact))),
+    score && h('div', { display: 'flex', marginTop: S.score, marginLeft: -F.score * 0.04, fontFamily: 'Num', fontWeight: 500, fontSize: F.score, lineHeight: 0.86,
+                        letterSpacing: -F.score * 0.05, color: score.value >= TOP_SCORE ? LAMP : INK },
+      score.value.toLocaleString(L.intl, { minimumFractionDigits: 1, maximumFractionDigits: 1 })),
+    score && h('div', { display: 'block', marginTop: S.small, fontFamily: 'Text', fontWeight: 400, fontSize: F.small, lineHeight: 1.3, color: INK_2 },
+      // No-break spaces: satori then draws the line in one piece, with even gaps between the words.
+      fill(L.from, { list: new Intl.ListFormat(L.intl, { type: 'conjunction' }).format(score.sources) }).replace(/ /g, '\u00A0')),
+    h('div', { display: 'flex', marginTop: S.mark, fontFamily: 'Text', fontWeight: 600, fontSize: F.mark, lineHeight: 1.1, color: INK }, 'findfilm.ai'),
+  ];
+  const draw = (...children) => satori(h('div', { width, display: 'flex', flexDirection: 'column' }, ...children), { width, fonts: fontList, pointScaleFactor: 4 });
+
+  if (title) {
+    title = title.replace(/ ([-–—]) /g, '\u00A0$1 ');   // a dash ends a line, it doesn't start one
+    const room = (F.bottom ? F.bottom - F.top - F.gap - F.posterMin : F.h - 2 * F.pad) - svgSize(await draw(...rest)).height;
+    rest.unshift(await fitTitle(title, F.titles, width, room, fontList));
+  }
+  const svg = await draw(...rest);
+  return { svg: svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>')), height: svgSize(svg).height };
 }
 
-// h(type, style, [extra props,] ...children) → a satori node; falsy children are
-// dropped. A div is flex unless it says otherwise: satori lays out nothing else.
+const titleNode = (title, size, extra) => h('div', { display: 'block', fontFamily: 'Display', fontWeight: 500, fontSize: size, lineHeight: TITLE_LINE, color: INK, ...extra }, title);
+
+// The title at the largest size that keeps its words whole and fits both its lines and its
+// room, or up to a fifth smaller if that saves a line. Measuring is a layout in satori, about
+// a millisecond. A title too long for the smallest size is cut with an ellipsis (and not
+// balanced: satori would narrow it to nothing).
+async function fitTitle(title, sizes, width, room, fontList) {
+  const longest = title.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), '');
+  const perPixel = svgSize(await satori(titleNode(longest, 100, { whiteSpace: 'nowrap' }), { height: 200, fonts: fontList })).width / 100;
+  let best = null;
+  for (const size of sizes) {
+    if (best && (best.lines === 1 || size < best.size * 0.8)) break;
+    if (perPixel * size > width) continue;
+    const { height } = svgSize(await satori(titleNode(title, size), { width, fonts: fontList }));
+    const lines = Math.round(height / (size * TITLE_LINE));
+    if (height <= room + 2 && lines <= TITLE_LINES && (!best || lines < best.lines)) best = { size, lines };
+  }
+  return best ? titleNode(title, best.size, { textWrap: 'balance' })
+              : titleNode(title, sizes[sizes.length - 1], { lineClamp: TITLE_LINES });
+}
+
+// satori leaves out the side it isn't given and reports what the content took.
+function svgSize(svg) {
+  const [, width, height] = /^<svg width="([\d.]+)" height="([\d.]+)"/.exec(svg);
+  return { width: Number(width), height: Number(height) };
+}
+
+// h(type, style, ...children) → a satori node; falsy children are dropped. A div is
+// flex unless it says otherwise: satori lays out nothing else.
 function h(type, style, ...rest) {
-  const extra = rest.length && rest[0] && typeof rest[0] === 'object' && !rest[0].type ? rest.shift() : {};
   const children = rest.filter(c => c || c === 0);
   if (type === 'div' && !style.display) style = { display: 'flex', ...style };
-  return { type, props: { ...extra, style, children: children.length === 1 ? children[0] : children } };
+  return { type, props: { style, children: children.length === 1 ? children[0] : children } };
 }
 
 /* ── Facts ──────────────────────────────────────────────────────────────── */
 
-// "2026 · Drama · History · 2h 8m" / "2011–2019 · Drama · 8 seasons"
-function facts(d, type) {
+// ["2014", "2h 49m"] / ["2008–2013", "5 seasons"] / ["Out 6 Nov 2027"] for a title that isn't out yet
+function facts(d, type, L) {
   const parts = [];
-  if (type === 'tv') {
-    const from = (d.first_air_date || '').slice(0, 4);
+  const date = (type === 'tv' ? d.first_air_date : d.release_date) || '';
+  if (date && new Date(date) > new Date()) {
+    parts.push(fill(L.out, { date: new Date(date).toLocaleDateString(L.intl, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) }));
+  } else if (type === 'tv') {
+    const from = date.slice(0, 4);
     const to = (d.last_air_date || '').slice(0, 4);
     const ended = d.status === 'Ended' || d.status === 'Canceled';
     if (from) parts.push(ended && to && to !== from ? `${from}–${to}` : ended ? from : `${from}–`);
-  } else if (d.release_date) {
-    parts.push(d.release_date.slice(0, 4));
+  } else if (date) {
+    parts.push(date.slice(0, 4));
   }
-  (d.genres || []).slice(0, 2).forEach(g => parts.push(g.name));
-  if (type === 'tv' && d.number_of_seasons) {
-    parts.push(`${d.number_of_seasons} season${d.number_of_seasons === 1 ? '' : 's'}`);
-  } else if (d.runtime) {
-    parts.push(d.runtime >= 60 ? `${Math.floor(d.runtime / 60)}h ${d.runtime % 60}m` : `${d.runtime}m`);
+  const n = type === 'tv' && d.number_of_seasons;
+  if (n) parts.push(fill(L.seasons[new Intl.PluralRules(L.intl).select(n)] || L.seasons.other, { n }));
+  if (d.runtime > 0) {
+    const hours = Math.floor(d.runtime / 60), m = d.runtime % 60;
+    parts.push(fill(hours ? (m ? L.hm : L.h) : L.m, { h: hours, m }));
   }
-  return parts.join('  ·  ');
+  return parts;
 }
 
 // The site's own score (FFScore.value in assets/score.js): 50% IMDb, 25% Rotten
 // Tomatoes, 25% Metacritic on a 10-point scale, a missing source left out and the
 // others keeping their proportions; TMDB's user score when OMDb has none.
 function score(od, d) {
-  const srcs = [], chips = [];
-  const imdb = parseFloat(od?.imdbRating);
-  if (imdb > 0) {
-    srcs.push({ v: imdb, w: 0.5 });
-    chips.push(['IMDb', imdb.toFixed(1)]);
-  }
-  const rt = parseInt((od?.Ratings || []).find(r => r.Source === 'Rotten Tomatoes')?.Value, 10);
-  if (rt > 0) { srcs.push({ v: rt / 10, w: 0.25 }); chips.push(['RT', `${rt}%`]); }
-  const mc = parseInt(od?.Metascore, 10);
-  if (mc > 0) { srcs.push({ v: mc / 10, w: 0.25 }); chips.push(['MC', String(mc)]); }
+  const srcs = [];
+  const add = (name, v, w) => { if (v > 0) srcs.push({ name, v, w }); };
+  add('IMDb', parseFloat(od?.imdbRating), 0.5);
+  add('Rotten Tomatoes', parseInt((od?.Ratings || []).find(r => r.Source === 'Rotten Tomatoes')?.Value, 10) / 10, 0.25);
+  add('Metacritic', parseInt(od?.Metascore, 10) / 10, 0.25);
+  if (!srcs.length && d.vote_average > 0 && d.vote_count >= 20) add('TMDB', d.vote_average, 1);
+  if (!srcs.length) return null;
 
-  if (srcs.length) {
-    const avg = srcs.reduce((s, x) => s + x.v * x.w, 0) / srcs.reduce((s, x) => s + x.w, 0);
-    return { value: avg.toFixed(1), label: 'FindFilm score', chips };
-  }
-  if (d.vote_average > 0 && d.vote_count >= 20) {
-    return { value: d.vote_average.toFixed(1), label: 'TMDB user score', chips: [] };
-  }
-  return null;
-}
-
-// "In cinemas 6 Nov 2026" / "Premieres 6 Nov 2026" for a title that isn't out yet.
-function upcoming(d, type) {
-  const date = type === 'tv' ? d.first_air_date : d.release_date;
-  if (!date || new Date(date) <= new Date()) return '';
-  const when = new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  return `${type === 'tv' ? 'Premieres' : 'In cinemas'} ${when}`;
+  const avg = srcs.reduce((s, x) => s + x.v * x.w, 0) / srcs.reduce((s, x) => s + x.w, 0);
+  // Rounded here, so the number that reads 8.0 is also the one that turns amber.
+  return { value: Number(avg.toFixed(1)), sources: srcs.map(s => s.name) };
 }
 
 /* ── Fetch helpers ──────────────────────────────────────────────────────── */
 
-async function fetchJSON(url, timeoutMs = 4000) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+async function fetchJSON(url, timeoutMs = 4000, cf = undefined) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cf });
   if (!res.ok) return null;
   return res.json();
 }
 
-// An image as a data: URI (satori embeds it in the SVG), or null.
-async function imageData(url) {
+// A TMDB picture → { href, bytes } for resvg's resolveImage(), or null.
+async function picture(path, size) {
+  if (!path) return null;
+  const href = IMG + size + path;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(4000), cf: { cacheTtl: 86400, cacheEverything: true } });
+    const res = await fetch(href, { signal: AbortSignal.timeout(4000), cf: KEPT });
     if (!res.ok) return null;
-    const mime = (res.headers.get('Content-Type') || 'image/jpeg').split(';')[0];
-    if (mime !== 'image/jpeg' && mime !== 'image/png') return null;   // what resvg decodes
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return `data:${mime};base64,${btoa(bin)}`;
+    if (!/^image\/(jpeg|png)/.test(res.headers.get('Content-Type') || 'image/jpeg')) return null;   // what resvg decodes
+    return { href, bytes: new Uint8Array(await res.arrayBuffer()) };
   } catch {
     return null;
   }

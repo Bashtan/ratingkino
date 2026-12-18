@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Brand + layout switch — SHARED by / (Classic, index.html) and /cinematic/
+   Brand + layout switch: SHARED by / (Classic, index.html) and /cinematic/
    (Cinematic, cinematic/index.html).
 
    Both documents link this one file and use the same markup for the logo and
@@ -7,18 +7,44 @@
    Switching layouts loads the other document; for the toggle to sit on the
    same pixels before and after, each header also provides the same row:
      desktop (≥769px)  64px tall; container max-width 1200px, 20px side padding,
-                       12px gap — Classic's header / .header-inner
+                       12px gap: Classic's header / .header-inner
      phones (≤768px)   52px tall; 14px side padding (12px ≤375px), 10px gap
    and both add the env(safe-area-inset-*) paddings. If you change either
    header's geometry, change the other one to match.
 
    Every property is set explicitly: neither page's global resets (Classic's
    `*` margin reset, Cinematic's `button` reset) can make it render differently.
+   Nothing here may depend on when a web font arrives: the logo has a fixed
+   width and so does each toggle option.
+
+   Colours, fonts and radii come from /assets/ff-ui.css, linked before this file.
+   Link this file after the page's own <style>: its rules must win.
+
+   Markup, the same in both pages (aria-pressed aside):
+
+     <a class="logo" href="…" aria-label="…">
+       <svg class="logo-icon" width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+         <path d="M7 6v24M7 6h17M7 17h12" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+         <path d="M19 20.5 30 25.5 19 30.5Z" fill="currentColor"/>
+       </svg>
+       <div class="logo-text"><div class="logo-name">FindFilm<span class="logo-ai">.ai</span></div></div>
+     </a>
+     <div class="ffl" role="group" aria-label="Layout" data-i18n-aria="nav.layout">
+       <span class="ffl-thumb" aria-hidden="true"></span>
+       <button class="ffl-opt" type="button" data-layout="classic" aria-pressed="true" aria-label="Classic layout" data-i18n-aria="nav.layoutClassic">
+         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg>
+         <span>Classic</span>
+       </button>
+       <button class="ffl-opt" type="button" data-layout="cinematic" aria-pressed="false" aria-label="Cinematic layout" data-i18n-aria="nav.layoutCinematic">
+         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="1"/></svg>
+         <span>Cinematic</span>
+       </button>
+     </div>
 
    Both pages link this file (and layout-switch.js) as ?v=<hash>. The service
    worker serves /assets/* stale-while-revalidate, so after editing either
-   file, bump ?v= in BOTH index.html and cinematic/index.html — otherwise
-   returning visitors get the old copy once, and possibly a mismatched one.
+   file run node tools/hash-assets.mjs; otherwise returning visitors get the
+   old copy once, and possibly a mismatched one.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ── Page scrollbar ──────────────────────────────────────────────────────── */
@@ -40,27 +66,37 @@ html { scrollbar-gutter: stable; }
 }
 
 /* ── Logo ────────────────────────────────────────────────────────────────── */
-/* Classic's logo, as defined in index.html, plus two things: a fixed width
-   (the rendered logo is 119.5px), so the toggle's position never depends on
-   when the Montserrat web font arrives; and nowrap, so a fallback font can't
-   wrap the wordmark onto two lines. On phones the wordmark goes: the header
-   has no room for it next to the toggle and Classic's five header buttons. */
+/* A fixed width (icon 28 + gap 7 + wordmark, which is about 80px in FF Text and
+   in the system faces it falls back to), so the toggle's position never depends
+   on when the font arrives; and nowrap, so a fallback can't wrap the wordmark
+   onto two lines. On phones the wordmark goes: the header has no room for it
+   next to the toggle and the header buttons. */
 .logo {
-  display: flex; align-items: center; gap: 7px; flex-shrink: 0;
-  width: 120px; margin: 0;
-  text-decoration: none; transition: opacity 0.2s;
+  position: relative; display: flex; align-items: center; gap: 7px; flex-shrink: 0;
+  box-sizing: border-box; width: 120px; margin: 0; padding: 0;
+  color: var(--ff-ink); text-decoration: none; transition: opacity var(--ff-fast);
+  direction: ltr;                  /* icon, then name, in every language */
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
   view-transition-name: ff-logo;
 }
-.logo:hover { opacity: 0.85; }
-.logo:hover .logo-icon { filter: drop-shadow(0 0 8px rgba(139,92,246,0.75)) drop-shadow(0 0 18px rgba(6,182,212,0.45)); }
-.logo-icon { display: block; width: 28px; height: 28px; margin: 0; flex-shrink: 0; transition: filter 0.25s; }
+.logo-icon { display: block; flex-shrink: 0; width: 28px; height: 28px; margin: 0; filter: none; }
+/* Ink strokes, amber play mark. Set here rather than in the SVG, so the pages'
+   earlier gradient-and-glow artwork draws the same way until it is replaced. */
+.logo-icon rect { display: none; }
+.logo-icon path { fill: none; stroke: currentColor; filter: none; }
+.logo-icon path + path { fill: var(--ff-lamp); stroke: none; }
 .logo-text { display: flex; flex-direction: column; gap: 0; margin: 0; }
 .logo-name {
   margin: 0; white-space: nowrap;
-  font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 15px;
-  color: #fff; letter-spacing: -0.5px; line-height: 1.1;
+  font-family: var(--ff-ui); font-weight: 600; font-size: 15.5px; font-style: normal;
+  line-height: 1.2; letter-spacing: -0.01em; text-transform: none; color: var(--ff-ink);
 }
-.logo-ai { color: #06B6D4; }
+.logo-ai { color: var(--ff-ink-2); }
+.logo:focus-visible { outline: 2px solid var(--ff-lamp); outline-offset: 4px; border-radius: var(--ff-r-img); }
+@media (hover: hover) and (pointer: fine) {
+  .logo:hover { opacity: 0.8; }
+  .logo:hover .logo-icon { filter: none; }
+}
 @media (max-width: 440px) {
   .logo { width: 28px; }
   .logo-text { display: none; }
@@ -73,48 +109,71 @@ html { scrollbar-gutter: stable; }
 }
 
 /* ── Classic | Cinematic toggle ─────────────────────────────────────────── */
-/* The pressed option carries the white fill. While switching, the fill moves
+/* The pressed option carries the ink fill. While switching, the fill moves
    onto a thumb that slides to the chosen option (layout-switch.js measures
    the positions); the page then crossfades to the other document, where the
-   same toggle — `view-transition-name` — is already in its new state. */
+   same toggle (`view-transition-name`) is already in its new state.
+   The two options are equally wide, so the thumb only ever moves. Words on
+   computers, icons on phones. */
 .ffl {
   position: relative; display: flex; align-items: center; flex-shrink: 0;
-  box-sizing: border-box; height: 32px; margin: 0; padding: 3px;
-  border: 0; border-radius: 999px; background: rgba(255,255,255,0.07);
+  box-sizing: border-box; height: 32px; margin: 0; padding: 2px;
+  border: 1px solid var(--ff-line-2); border-radius: var(--ff-r);
+  background: rgba(9, 9, 11, 0.5);                   /* canvas at half: it can sit over the hero's still */
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
   direction: ltr;                  /* same option order in every language */
   view-transition-name: ff-layout-switch;
 }
 .ffl-opt {
   position: relative; z-index: 1;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  box-sizing: border-box; height: 26px; margin: 0; padding: 0 12px;
-  border: 0; border-radius: 999px; background: transparent; color: #a1a1aa;
-  font-family: 'Montserrat', sans-serif; font-size: 10.5px; font-weight: 700;
-  font-style: normal; line-height: 1; letter-spacing: 0.6px; text-transform: uppercase;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0; flex: none;
+  box-sizing: border-box; width: 82px; min-width: 0; height: 26px; min-height: 0; margin: 0; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: var(--ff-ink-2);
+  font-family: var(--ff-ui); font-size: 13px; font-weight: 500;
+  font-style: normal; line-height: 1; letter-spacing: 0; text-transform: none;
   white-space: nowrap; cursor: pointer;
   -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent;
-  transition: color 0.2s, background-color 0.25s;
+  transition: color var(--ff-fast), background-color var(--ff-fast);
 }
-.ffl-opt svg { display: block; flex-shrink: 0; width: 12px; height: 12px; margin: 0; }
+.ffl-opt svg { display: none; flex-shrink: 0; width: 16px; height: 16px; margin: 0; }
 .ffl-opt span { display: block; margin: 0; }
-.ffl-opt:hover { color: #fff; }
-.ffl-opt[aria-pressed="true"] { background: #fff; color: #050505; cursor: default; }
-.ffl-opt:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ffl-opt[aria-pressed="true"] { background: var(--ff-ink); color: var(--ff-canvas); cursor: default; }
+.ffl-opt:focus-visible { outline: 2px solid var(--ff-lamp); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .ffl-opt[aria-pressed="false"]:hover { color: var(--ff-ink); }
+}
 .ffl-thumb {
-  position: absolute; top: 3px; bottom: 3px; left: 0; margin: 0;
-  border-radius: 999px; background: #fff; opacity: 0; pointer-events: none;
-  transition: transform 0.3s cubic-bezier(.22,1,.36,1), width 0.3s cubic-bezier(.22,1,.36,1);
+  position: absolute; top: 2px; bottom: 2px; left: 0; margin: 0;
+  border-radius: 5px; background: var(--ff-ink); opacity: 0; pointer-events: none;
+  transition: transform 240ms var(--ff-ease);
 }
 .ffl.is-sliding .ffl-thumb { opacity: 1; }
-.ffl.is-sliding .ffl-opt { background: transparent; color: #a1a1aa; }
-.ffl.is-sliding .ffl-opt[aria-pressed="true"] { color: #050505; }
+.ffl.is-sliding .ffl-opt { background: transparent; color: var(--ff-ink-2); }
+.ffl.is-sliding .ffl-opt[aria-pressed="true"] { color: var(--ff-canvas); }
 
-/* Phones: icons only (each button still has an aria-label). */
+/* Phones: icons only (each button still has an aria-label). 66px in all: the
+   header row's width budget allows no more. */
 @media (max-width: 768px) {
-  .ffl-opt { width: 30px; padding: 0; }
+  .ffl-opt { width: 30px; }
   .ffl-opt span { display: none; }
-  .ffl-opt svg { width: 13px; height: 13px; }
+  .ffl-opt svg { display: block; }
+}
+
+/* Fingers get 44×44px targets without the row growing: the link and both
+   options reach out past what is drawn. An option reaches 9px over the other
+   one (the pressed one does nothing, so it lies below) and 5px into the gap
+   beside the toggle; the logo takes the rest of that gap. Physical sides on purpose: the
+   row doesn't mirror in Arabic. */
+@media (pointer: coarse) {
+  .logo::after { content: ""; position: absolute; inset: -8px -4px -8px -12px; }
+  .ffl-opt[aria-pressed="false"] { z-index: 2; }
+  .ffl-opt::after { content: ""; position: absolute; inset: -9px -5px -9px -9px; }
+  .ffl-opt[data-layout="classic"]::after { inset: -9px -9px -9px -5px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ffl-thumb { transition: none; }
+}
+@media (forced-colors: active) {
+  .ffl-opt[aria-pressed="true"], .ffl-thumb { forced-color-adjust: none; background: Highlight; }
+  .ffl .ffl-opt[aria-pressed="true"], .ffl.is-sliding .ffl-opt[aria-pressed="true"] { color: HighlightText; }
 }

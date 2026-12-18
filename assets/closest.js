@@ -2,8 +2,9 @@
    The closest films to a query that matched nothing — SHARED by / (Classic)
    and /cinematic/.
 
-   window.FFClosest.find(query, signal) → { movies, reasons } or null.
-   movies are TMDB-shaped rows; reasons is { id: line }. It never rejects: null
+   window.FFClosest.find(query, signal) → { movies, reasons, tags } or null.
+   movies are TMDB-shaped rows; reasons is { id: line } and tags { id: [word] }, both in
+   English whatever the page's language. It never rejects: null
    means "no honest answer" (vibe search called it a non-request, match: 'none',
    as it does for keyboard mash; or it failed or timed out), and the page shows
    popular titles instead. Films only: the vibe index has no series yet.
@@ -36,7 +37,7 @@
       return r.ok ? r.json() : null;
     }).then(function (d) {
       if (!d || d.match === 'none' || !Array.isArray(d.movies) || !d.movies.length) return null;
-      return { movies: d.movies, reasons: d.reasons || {} };
+      return { movies: d.movies, reasons: d.reasons || {}, tags: d.tags || {} };
     }).catch(function () {
       return null;
     }).finally(function () {

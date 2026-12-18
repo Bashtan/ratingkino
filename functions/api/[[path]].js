@@ -17,6 +17,11 @@
  *                           (injects REDDIT_CLIENT_ID/REDDIT_CLIENT_SECRET; KV-cached 36h/movie)
  *   /api/rx/<movie|tv>/<id> → KV: FF Bot's arc for the title's trailer (sync-worker.js, nightly)
  *   /api/vibe-dial     → the mood sliders: Vectorize + the film's tags, no language model
+ *   /api/titles        → film titles and posters in the visitor's language; rules in functions/_lib/titles.js
+ *
+ * Who may ask, and how often: functions/_lib/limit.js. A POST from another website's page is refused (403).
+ * Whatever makes a model work is counted per connection just before it does, and past the limit the answer
+ * is 429 with Retry-After; the two title searches then go on without the model instead.
  *
  * API keys and KV are stored as Cloudflare Pages secrets/bindings —
  * never exposed in HTML source.
@@ -24,6 +29,10 @@
 
 import { cleanDial, dialQuery, dialFilter, rankDial, DIAL_KEYS, GENRE } from '../_lib/dial.js';
 import { TONIGHT_ROLES, TONIGHT_STEPS, TONIGHT_CANDIDATES, tonightQueries, tonightFilter, tonightCandidates, tonightSets } from '../_lib/tonight.js';
+import { handleTitles, KEPT, oddScript, TMDB_LANG, titleIn, tmdbLang } from '../_lib/titles.js';
+import { FIT_LANGS, writeTake } from '../_lib/fit.js';
+import { foreign, once, tooMany } from '../_lib/limit.js';
+import { musicLink, musicMeta } from '../_lib/music.js';
 
 // Shared by the /tmdb/* proxy and /watchmode/sources — resolves the visitor's
 // region with the same priority everywhere: Cloudflare's edge geo-IP
@@ -45,6 +54,9 @@ export async function onRequest({ request, env, params, waitUntil }) {
 
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: cors });
+  }
+  if (request.method === 'POST' && foreign(request)) {
+    return new Response(JSON.stringify({ error: 'Not for other sites' }), { status: 403, headers: { 'Content-Type': 'application/json', ...cors } });
   }
 
   /* ── /api/cache/* ── serve pre-fetched data from KV ── */
@@ -70,10 +82,10 @@ export async function onRequest({ request, env, params, waitUntil }) {
 
   /* ── /api/title-search ── Cinematic's exact title search, AI fixes typos and languages ── */
   if (path === '/title-search') {
-    return handleTitleSearch(url, env, cors, waitUntil);
+    return handleTitleSearch(request, url, env, cors, waitUntil);
   }
 
-  /* ── /api/is-title ── is this text plainly a film's name? Enter's router, no AI ── */
+  /* ── /api/is-title ── is this text plainly a film's name, or a series'? Enter's router, no AI ── */
   if (path === '/is-title') {
     return handleIsTitle(url, env, cors);
   }
@@ -97,6 +109,11 @@ export async function onRequest({ request, env, params, waitUntil }) {
   /* ── /api/tonight ── Tonight's Three: a Safe Bet, a Surprise, a Comfort Pick ── */
   if (path === '/tonight') {
     return handleTonight(request, url, env, cors, waitUntil);
+  }
+
+  /* ── /api/titles ── titles and posters in the visitor's language, up to 40 at a time ── */
+  if (path === '/titles') {
+    return handleTitles(request, env, cors, waitUntil);
   }
 
   if (path === '/vibe-check') {
@@ -171,7 +188,7 @@ export async function onRequest({ request, env, params, waitUntil }) {
       return new Response(JSON.stringify({ translated: text || '' }), { headers: { 'Content-Type': 'application/json', ...cors } });
     }
     // m2m100-1.2b language code map (ISO 639-1 codes supported by model)
-    const LANG_CODES = { es: 'es', fr: 'fr', zh: 'zh', ar: 'ar', uk: 'uk' };
+    const LANG_CODES = { es: 'es', fr: 'fr', zh: 'zh', ar: 'ar', uk: 'uk', de: 'de', sv: 'sv', no: 'no' };
     const tgtCode = LANG_CODES[targetLang];
     if (!tgtCode) {
       return new Response(JSON.stringify({ translated: text }), { headers: { 'Content-Type': 'application/json', ...cors } });
@@ -179,6 +196,8 @@ export async function onRequest({ request, env, params, waitUntil }) {
     if (!env.AI) {
       return new Response(JSON.stringify({ translated: text, error: 'AI binding not available' }), { headers: { 'Content-Type': 'application/json', ...cors } });
     }
+    const over = await tooMany('small', request, env, cors);
+    if (over) return over;
     try {
       // Truncate long descriptions to avoid hitting token limits
       const input = text.slice(0, 1000);
@@ -223,6 +242,8 @@ export async function onRequest({ request, env, params, waitUntil }) {
       upstream.searchParams.set('watch_region', _resolveRegion(request, url));
     }
     upstream.searchParams.delete('client_region'); // internal hint, not a real TMDB param
+    // The pages say nb-NO; TMDB files Norwegian titles and plots under no-NO.
+    if (upstream.searchParams.has('language')) upstream.searchParams.set('language', tmdbLang(upstream.searchParams.get('language')));
 
     upstream.searchParams.set('api_key', env.TMDB_KEY);
     upstreamUrl = upstream.toString();
@@ -259,9 +280,10 @@ export async function onRequest({ request, env, params, waitUntil }) {
  *   Tier 1 — Title match
  *     query (lowercased) is a substring of title OR original_title
  *     (TV shows: name OR original_name).
+ *     Articles, accents and marks don't count ("amelie", "godfather": _titleScore).
  *     Within Tier 1 a fine-grained score sub-sorts: exact > prefix >
  *     all-words > any-word, so "Batman" ranks above "Batman v Superman"
- *     for query "batman".
+ *     for query "batman"; among exact ones, and among prefixes, votes decide.
  *
  *   Tier 2 — Overview/description match
  *     query is a substring of the TMDB overview field.
@@ -287,7 +309,7 @@ export async function onRequest({ request, env, params, waitUntil }) {
 const _TITLE_MATCH_THRESHOLD = 3;  // below this T1 count, append T3 semantic
 const _SEMANTIC_WORD_MIN     = 3;  // query must have ≥ this many words for T3
 const _INTENT_WORD_MIN       = 4;  // invoke LLM intent only for ≥ 4-word queries
-const _INTENT_MODEL          = '@cf/meta/llama-3.2-1b-instruct'; // 1B model — fast, valid CF AI ID, sufficient for structured JSON extraction
+const _INTENT_MODEL          = '@cf/meta/llama-3.1-8b-instruct-fp8-fast'; // the 1B model here before was retired on 2026-11-20 and only gave errors since
 
 // TMDB genre name → numeric ID (for /discover/movie via LLM keyword hints)
 const _GENRE_MAP = {
@@ -407,14 +429,9 @@ async function _parseIntent(query, env) {
       stream:      false,
     });
 
-    let text = '';
-    if (aiResp?.choices?.[0]?.message?.content) text = aiResp.choices[0].message.content;
-    else if (typeof aiResp?.response === 'string') text = aiResp.response;
+    const parsed = _vibeJSON(aiResp);       // an object or text, depending on the model
+    if (!parsed) return null;
 
-    const match = text.match(/\{[\s\S]*?\}/);
-    if (!match) return null;
-
-    const parsed = JSON.parse(match[0]);
     const intent =
       parsed.intent === 'vibe_search'  ? 'vibe_search'  :
       parsed.intent === 'actor_search' ? 'actor_search' : 'title_search';
@@ -448,11 +465,27 @@ function _keywordsToGenreIds(keywords) {
   )];
 }
 
+// Words that say no more than "films with this person": what's left of the request without them and the name is
+// a plot, a place, a mood, and their filmography alone would be no answer to it.
+const _PERSON_WORDS = new Set(('a an the some any all every of in on at to for from by with and or that which who is are was were has have as it its me my i im want wanna would like love watch see find show give get looking search ' +
+  'please recommend suggest something anything movie movies film films filmography cinema picture pictures title titles starring stars star starred featuring feature features featured acting acted actor actors actress actresses played plays ' +
+  'playing role roles performance performances lead leading main appears appearing cast directed director directors directing made work works ' +
+  'best top good great greatest famous popular favorite favourite iconic known well must other more most one ones new newest latest recent old classic his her their him he she they').split(' '));
+// Is the request for this person's films and nothing else? Of an English one its own words count, as a rewrite can add
+// to them or lose some; of one in another language, `english`, the model's rewrite.
+function _onlyPerson(query, person, english, lang) {
+  const foreign = /[^\p{Script=Latin}\p{N}\p{P}\p{Z}\p{S}\p{M}]/u.test(query) || (lang && lang !== 'en');
+  const name = new Set(_vibeTitleKey(person).split(' '));
+  return !_vibeTitleKey((foreign && english) || query).split(' ').some(w => w.length > 1 && !name.has(w) && !_PERSON_WORDS.has(w));
+}
+
 /**
  * Resolve a free-text actor name to their top movie credits via TMDB.
  * 2 TMDB calls total: /search/person then /person/{id}/movie_credits —
  * both already carry title/poster/overview/vote_average/release_date/genre_ids
  * so no per-movie detail fetch is needed.
+ * A director's own films count too ("movies by Christopher Nolan"), and votes weigh in: by rating alone a
+ * short, a TV special or a documentary about them came first.
  * Returns null if no matching person is found.
  */
 async function _actorMovies(actorName, env) {
@@ -469,9 +502,12 @@ async function _actorMovies(actorName, env) {
   const cr = await fetch(creditsUrl.toString(), { headers: { 'User-Agent': 'FindFilm.ai/1.0' } });
   const cData = cr.ok ? await cr.json() : { cast: [] };
 
-  const movies = (cData.cast || [])
+  // Towards an ordinary film's 6.5 as long as few have voted: 500 votes count half.
+  const worth = m => ((m.vote_average || 0) * m.vote_count + 6.5 * 500) / (m.vote_count + 500);
+  const films = new Map([...(cData.cast || []), ...(cData.crew || []).filter(m => m.job === 'Director')].map(m => [m.id, m]));
+  const movies = [...films.values()]
     .filter(m => m.poster_path && m.vote_count >= 20)
-    .sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))
+    .sort((a, b) => worth(b) - worth(a))
     .slice(0, 12);
 
   return { personId: person.id, personName: person.name, movies };
@@ -480,10 +516,10 @@ async function _actorMovies(actorName, env) {
 // Validated BCP-47 language codes accepted from the client
 const _VALID_LANGS = new Set([
   'en-US','es-ES','fr-FR','zh-CN','ar-SA','uk-UA',
-  'de-DE','it-IT','pt-BR','ja-JP','ko-KR','ru-RU','pl-PL','nl-NL',
+  'de-DE','sv-SE','nb-NO','no-NO','it-IT','pt-BR','ja-JP','ko-KR','ru-RU','pl-PL','nl-NL',
 ]);
 // m2m100 source codes for the site's non-English languages
-const _M2M_LANG = { uk:'uk', es:'es', fr:'fr', zh:'zh', ar:'ar' };
+const _M2M_LANG = { uk:'uk', es:'es', fr:'fr', zh:'zh', ar:'ar', de:'de', sv:'sv', no:'no' };
 
 /* Lower-cased [title, original title] of a TMDB search result. Movies carry
  * title / original_title; TV shows (/search/tv) carry name / original_name. */
@@ -520,7 +556,7 @@ async function handleSearch(request, env, cors, waitUntil) {
   const page    = Math.max(1, Math.min(500, parseInt(url.searchParams.get('page') || '1', 10)));
   const type    = url.searchParams.get('type') === 'tv' ? 'tv' : 'movie';
   const rawLang = (url.searchParams.get('lang') || 'en-US').trim();
-  const lang    = _VALID_LANGS.has(rawLang) ? rawLang : 'en-US';
+  const lang    = _VALID_LANGS.has(rawLang) ? tmdbLang(rawLang) : 'en-US';
 
   if (!query) return json({ results: [], total_results: 0, total_pages: 0, page });
 
@@ -538,7 +574,10 @@ async function handleSearch(request, env, cors, waitUntil) {
 
   // ── Step 2: TMDB /search/movie — fast, always fires ──────────────────
   // TMDB's multilingual index searches all title translations regardless
-  // of the language param; language only controls the response locale.
+  // of the language param; language only controls the response locale, and
+  // the order: titles in that language first. So a text in Latin letters on a
+  // page in another language is asked about in English as well, alongside.
+  const englishP = _englishTitles(type, effectiveQuery, null, lang, env);
   const tmdbSearchUrl = new URL(`https://api.themoviedb.org/3/search/${type}`);
   tmdbSearchUrl.searchParams.set('api_key',       env.TMDB_KEY);
   tmdbSearchUrl.searchParams.set('query',         effectiveQuery);
@@ -566,9 +605,19 @@ async function handleSearch(request, env, cors, waitUntil) {
   // Tier 2:  effectiveQuery ⊂ overview/description.
   // Tier 2b: TMDB cast/crew/keyword match — no text hit in title or overview.
 
-  const rawResults = searchData.results || [];
+  // The films whose English title the text is go into page 1, and stay out of the page TMDB has them on.
+  const english = await englishP;
+  const named   = new Map(english.map(x => [x.r.id, x.s]));
+  let rawResults = searchData.results || [];
+  if (page > 1) {
+    rawResults = rawResults.filter(m => !named.has(m.id));
+  } else {
+    const here = new Set(rawResults.map(m => m.id));
+    rawResults = rawResults.concat(await Promise.all(english.filter(x => !here.has(x.r.id)).map(x => _rowIn(type, x.r, lang, env))));
+  }
   const seenIds    = new Set();
   const tier1 = [], tier2 = [], tier2b = [];
+  const key = _titleKey(effectiveQuery), folded = new Map(rawResults.map(m => [m, _titleScore(m, key)]));
 
   for (const m of rawResults) {
     if (seenIds.has(m.id)) continue;
@@ -577,7 +626,7 @@ async function handleSearch(request, env, cors, waitUntil) {
     const [t1, t2] = _resultTitles(m);
     const ov = (m.overview || '').toLowerCase();
 
-    if (t1.includes(q) || t2.includes(q)) {
+    if (named.has(m.id) || t1.includes(q) || t2.includes(q) || folded.get(m) >= 2) {
       tier1.push(m);
     } else if (ov.includes(q)) {
       tier2.push(m);
@@ -586,7 +635,17 @@ async function handleSearch(request, env, cors, waitUntil) {
     }
   }
 
-  tier1.sort((a, b) => _serverTitleScore(b, q, words) - _serverTitleScore(a, q, words));
+  // An English title counts like the page's own, and so does one written without its article, accents or
+  // marks: "godfather", "amelie", "wall e". Among equals the films people know come first: a dozen
+  // forgotten ones are called "Parasite" or "Godfather" too.
+  const score = m => Math.max(_serverTitleScore(m, q, words), [0, 0, 6, 7, 8][folded.get(m)], named.has(m.id) ? (named.get(m.id) >= 4 ? 8 : 7) : 0);
+  const scores = new Map(tier1.map(m => [m, score(m)]));
+  const fame = Math.max(0, ...tier1.filter(m => scores.get(m) === 7).map(m => m.vote_count || 0));
+  const order = new Map(tier1.map(m => {
+    const s = scores.get(m) === 8 && _givesWay(m, [key], fame) ? 7 : scores.get(m);
+    return [m, [s, s >= 7 ? m.vote_count || 0 : 0]];
+  }));
+  tier1.sort((a, b) => order.get(b)[0] - order.get(a)[0] || order.get(b)[1] - order.get(a)[1]);
 
   // ── Step 4: Conditional Tier 3 — only when T1 is thin ────────────────
   //
@@ -607,10 +666,12 @@ async function handleSearch(request, env, cors, waitUntil) {
   let   llmTriggered  = false;
 
   if (useSemantic && isLongQuery && page === 1 && type === 'movie') {
+    // This runs while people type. Over the limit, or for another website, the search is TMDB's alone.
+    const ai = !!env.AI && !foreign(request) && !(await tooMany('typed', request, env));
     // ── 3a: KV semantic ──────────────────────────────────────────────
     // Translate non-English queries to English first (m2m100).
     let englishQuery = effectiveQuery;
-    if (env.AI && _M2M_LANG[langCode]) {
+    if (ai && _M2M_LANG[langCode]) {
       const needsTranslation = langCode !== 'en';
       if (needsTranslation) {
         englishQuery = await _translateToEnglish(effectiveQuery, _M2M_LANG[langCode], env);
@@ -620,10 +681,10 @@ async function handleSearch(request, env, cors, waitUntil) {
 
     // ── 3b: LLM intent (concurrent with KV) ──────────────────────────
     // Only for complex queries (≥ 5 words) to extract genre hints for /discover.
-    const kvPromise     = (env.AI && env.MOVIES_CACHE)
+    const kvPromise     = (ai && env.MOVIES_CACHE)
       ? runKVSemanticSearch(englishQuery, env, seenIds)
       : Promise.resolve([]);
-    llmTriggered = isComplexQuery && !!env.AI;
+    llmTriggered = isComplexQuery && ai;
     const intentPromise = llmTriggered
       ? _parseIntent(effectiveQuery, env)
       : Promise.resolve(null);
@@ -735,31 +796,21 @@ async function handleSearch(request, env, cors, waitUntil) {
  * 1. TMDB /search/{type} on the title as typed, plus the same title narrowed to a
  *    trailing year ("Dune 1984"). TMDB matches original, translated and alternative
  *    titles, so "Le Parrain" or "千と千尋の神隠し" are found here already. Ranked
- *    exact > prefix > all words > TMDB's own (a title in another language).
+ *    exact > prefix > all words > TMDB's own (a title in another language). On a page in
+ *    another language the English title counts as well (_englishTitles).
  * 2. No title with every word, or only obscure ones → the AI names the official title(s) the text means
  *    (typos, missing words, a transliteration, a title in another language). Those
  *    are searched and go first. `corrected` carries the top one's title in the page's
  *    language, for the "matched by AI" note, unless the text was part of that title. The AI's answer is cached for a
- *    week: tsr:v1:<sha-256 of type + normalised query>.
+ *    week: tsr:v2:<sha-256 of type + normalised query>.
  *    Before the AI, a cheap exact check: well-known films TMDB matched only by another
  *    language's title whose translated title is exactly the text (_titleTranslated).
- * Response: { results (TMDB objects), corrected, via: 'ai' | 'translation' | null }. ?debug=1&fx=8b|70b skips the cache.
+ *    A known film's name typed among the series ("inception") or the other way round is no mistake, so the AI,
+ *    which would name some series for it ("Westworld"), isn't asked: `other` says where that name is.
+ * Response: { results (TMDB objects), corrected, via: 'ai' | 'translation' | null, other: 'movie' | 'tv' | null }.
+ * ?debug=1&fx=8b|70b skips the cache.
  */
 const TITLE_FIX_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const _TITLE_FIX_SCHEMA = {
-  type: 'object',
-  properties: {
-    titles: {
-      type: 'array', maxItems: 3,
-      items: {
-        type: 'object',
-        properties: { title: { type: 'string' }, original: { type: 'string' }, year: { type: 'integer' } },
-        required: ['title'],
-      },
-    },
-  },
-  required: ['titles'],
-};
 const _titleFixPrompt = type => {
   const what = type === 'tv' ? 'TV series' : 'film';
   return `You fix title searches on a ${what} site. The user typed the title of a real ${what}, often badly: ` +
@@ -769,7 +820,8 @@ const _titleFixPrompt = type => {
     `Return the official title(s) it most likely means, best first, at most 3: "title" = the English title as listed ` +
     `on TMDB, "original" = the original-language title, "year" = the ${type === 'tv' ? 'first air' : 'release'} year. ` +
     `Only real ${what === 'film' ? 'films' : 'TV series'}. Return an empty list only when the text is clearly not a ` +
-    'title: random letters, or just a person\'s name.';
+    'title: random letters, or just a person\'s name. ' +
+    'Reply with JSON only: {"titles":[{"title":"","original":"","year":0}]}';
 };
 
 // "Amélie", "AMELIE" and "amélie!" are one title; any script (accents and marks dropped).
@@ -781,26 +833,30 @@ function _titleKey(t) {
 // unambiguous ones: German "die" or Swedish "en" would make "Die Hard" the same as "Hard".
 const _titleBare = k => k.replace(/^(the|a|an|le|la|les|l|el|los|las) /, '');
 
+// "spiderman" and "wall e": where the words are cut doesn't make a different title either.
+const _titleRun = k => _titleBare(k).replace(/ /g, '');
+
 // 4 exact (articles aside) · 3 prefix · 2 every word · 1 TMDB's match (a title in another language).
 function _titleScore(r, key) {
   if (!key) return 0;
   const names = [r.title || r.name, r.original_title || r.original_name].map(_titleKey).filter(Boolean);
   const bare = _titleBare(key);
-  if (names.some(n => n === key || _titleBare(n) === bare)) return 4;
-  if (names.some(n => n.startsWith(key + ' ') || _titleBare(n).startsWith(bare + ' ') || (key.length >= 4 && n.startsWith(key)))) return 3;
+  const run = _titleRun(key);
+  if (names.some(n => n === key || _titleBare(n) === bare || (run.length >= 5 && _titleRun(n) === run))) return 4;
+  if (names.some(n => n.startsWith(key + ' ') || _titleBare(n).startsWith(bare + ' ') || (key.length >= 4 && n.startsWith(key)) || (run.length >= 5 && _titleRun(n).startsWith(run)))) return 3;
   const words = bare.split(' ');
   if (names.some(n => { const have = new Set(n.split(' ')); return words.every(w => have.has(w)); })) return 2;
   return 1;
 }
 
-async function _tmdbTitleSearch(type, query, year, lang, env) {
+async function _tmdbTitleSearch(type, query, year, lang, env, options = {}) {
   const u = new URL(`https://api.themoviedb.org/3/search/${type}`);
   u.searchParams.set('api_key', env.TMDB_KEY);
   u.searchParams.set('query', query);
   u.searchParams.set('language', lang);
   u.searchParams.set('include_adult', 'false');
   if (year) u.searchParams.set(type === 'tv' ? 'first_air_date_year' : 'primary_release_year', String(year));
-  const r = await fetch(u.toString(), { headers: { 'User-Agent': 'FindFilm.ai/1.0' } });
+  const r = await fetch(u.toString(), { headers: { 'User-Agent': 'FindFilm.ai/1.0' }, ...options });
   if (!r.ok) throw new Error(`TMDB ${r.status}`);
   return (await r.json()).results || [];
 }
@@ -811,6 +867,66 @@ function _titleRank(results, key, year) {
   return results
     .map((r, i) => ({ r, i, s: _titleScore(r, key) + (year && yearOf(r) === year ? 0.5 : 0) }))
     .sort((a, b) => b.s - a.s || (a.s >= 3 ? (b.r.vote_count || 0) - (a.r.vote_count || 0) : a.i - b.i));
+}
+
+/* A foreign film typed by its English name on a page in another language. TMDB finds the same films
+ * whatever the language, but puts titles in that language first: "parasite" on the Ukrainian page has
+ * twenty forgotten films on page 1 and «Паразити» on page 3. So the same search runs in English too,
+ * beside the other one, and these are its films whose English title the text is, or begins, and that
+ * people know: [{r, s}], best first, in English (_rowIn has the page's language). [] for an English
+ * page, for a text without Latin letters, and when TMDB is slow: the search is never late because of it. */
+const ENGLISH_MAX = 8, ENGLISH_MS = 800;      // less than the 900 ms assets/closest.js waits for /api/is-title
+async function _englishTitles(type, query, year, lang, env) {
+  if (/^en/.test(lang) || !/\p{Script=Latin}/u.test(query)) return [];
+  try {
+    const rows = await _tmdbTitleSearch(type, query, year, 'en-US', env, { signal: AbortSignal.timeout(ENGLISH_MS), cf: KEPT });
+    // The English title only: an original one is in the other search's rows as well.
+    const ranked = _titleRank(rows.map(r => ({ ...r, original_title: '', original_name: '' })), _titleKey(query), year);
+    const whole = new Map(rows.map(r => [r.id, r]));
+    return ranked.filter(x => x.s >= 3 && _knownTitle(type, x.s, x.r)).slice(0, ENGLISH_MAX).map(x => ({ r: whole.get(x.r.id), s: x.s }));
+  } catch (e) {
+    console.error(`[search] English titles failed q="${query.slice(0, 80)}" ${e.message}`);
+    return [];
+  }
+}
+// Enough votes for its title (score 4) or the start of it (3) to mean this film. Series get fewer.
+function _knownTitle(type, s, r) {
+  return (r.vote_count || 0) >= (s >= 4 ? TITLE_VOTES.exact : TITLE_VOTES.franchise) * (type === 'tv' ? 0.3 : 1);
+}
+
+/* A film or series by its TMDB number, in TMDB's own words: { name, english, year, poster }, null when TMDB has
+ * no such number. Throws when TMDB doesn't answer. What a page says about the title is never taken from it: anybody can
+ * send anything, and others would read it. Films and series share numbers, and pages don't always say which they mean,
+ * so without a type the title they sent decides. `name` is that title where TMDB knows it, in whatever language. */
+async function _titleById({ type, id, title }, env) {
+  const key = _titleKey(title);
+  let first = null;
+  for (const kind of type ? [type] : ['movie', 'tv']) {
+    const res = await fetch(`https://api.themoviedb.org/3/${kind}/${id}?append_to_response=translations&language=en-US&api_key=${env.TMDB_KEY}`, { headers: { 'User-Agent': 'FindFilm.ai/1.0' }, signal: AbortSignal.timeout(8000), cf: KEPT });
+    if (res.status === 404) continue;
+    if (!res.ok) throw new Error(`TMDB ${res.status}`);
+    const d = await res.json(), english = d.title || d.name || '';
+    const names = [english, d.original_title || d.original_name, ...(d.translations?.translations || []).map(tr => tr.data?.title || tr.data?.name)];
+    const same = key && names.find(n => n && _titleKey(n) === key);
+    const row = { type: kind, name: same || english, english, year: String(d.release_date || d.first_air_date || '').slice(0, 4), poster: d.poster_path || '' };
+    if (same || type) return row;
+    first ||= row;
+  }
+  return first;
+}
+
+// A row of the English search as TMDB's search in `lang` would have it. English when TMDB is slow.
+async function _rowIn(type, r, lang, env) {
+  const code = lang.slice(0, 2);
+  const own = Object.hasOwn(TMDB_LANG, code) ? await titleIn(type, r.id, code, env, 1000).catch(() => null) : null;
+  return own ? { ...r, [type === 'tv' ? 'name' : 'title']: own.title, overview: own.overview || '', poster_path: own.poster_path || r.poster_path } : r;
+}
+// The row to name in the "matched" note: TMDB's search leaves 卧虎藏龍 on the Arabic page. The rule is
+// FFTitles.needs in assets/titles.js, which does the rest of the list.
+async function _readable(type, r, lang, env) {
+  const code = lang.slice(0, 2), title = r.title || r.name, from = { cn: 'zh', nb: 'no' }[r.original_language] || r.original_language;
+  const untitled = oddScript(title, code) || (from && from !== 'en' && from !== code && title === (r.original_title || r.original_name));
+  return code !== 'en' && untitled ? _rowIn(type, r, lang, env) : r;
 }
 
 // Well-known films TMDB found only by a title in another language ("Початок" → Inception, whose
@@ -832,18 +948,20 @@ async function _titleTranslated(type, ranked, key, env) {
 }
 
 // The AI's reading of a title TMDB couldn't place: [{title, original, year}], [] for "not a title",
-// null when the AI failed. Cached for a week (tsr:v1:<sha-256 of type + normalised text>).
-async function _titleFixes(type, raw, key, { env, debug, waitUntil, model }) {
+// null when the AI failed. Cached for a week (tsr:v2:<sha-256 of type + normalised text>).
+async function _titleFixes(type, raw, key, { env, debug, waitUntil, model, over }) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${type}|${key}`)));
-  const cacheKey = 'tsr:v1:' + [...digest].map(b => b.toString(16).padStart(2, '0')).join('');
+  // v2: in JSON-schema mode the 70B began to answer every typo with an empty list (seen 2026-12-17), so
+  // the prompt asks for JSON instead, and the empty answers kept until then are left behind.
+  const cacheKey = 'tsr:v2:' + [...digest].map(b => b.toString(16).padStart(2, '0')).join('');
   if (!debug && env.MOVIES_CACHE) {
     const hit = await env.MOVIES_CACHE.get(cacheKey, 'json').catch(() => null);
     if (hit) return hit;
   }
+  if (await over()) return null;
   const out = await Promise.race([
     env.AI.run(model || TITLE_FIX_MODEL, {
       messages: [{ role: 'system', content: _titleFixPrompt(type) }, { role: 'user', content: raw }],
-      response_format: { type: 'json_schema', json_schema: _TITLE_FIX_SCHEMA },
       max_tokens: 300,
       temperature: 0,
     }).then(_vibeJSON),
@@ -882,45 +1000,80 @@ async function _titleFixHits(type, fixes, lang, env) {
   return found.flat().map(x => x.r).filter(r => !seen.has(r.id) && seen.add(r.id));
 }
 
-// TMDB's matches for the text as typed, best first: [{r, s}]. Throws when TMDB fails.
+// TMDB's matches for the text as typed, best first: [{r, s}]. Throws when TMDB fails. `byEnglish`: only
+// its English title matches, and `english`: the row itself is in English still.
+// "lord of the rings" means the trilogy, not the 1978 cartoon "The Lord of the Rings": a name typed without its article
+// gives way to longer ones ten times as known. `fame`: the most votes among those.
+const _givesWay = (r, keys, fame) => (r.vote_count || 0) * 10 < fame
+  && ![r.title || r.name, r.original_title || r.original_name].some(n => keys.includes(_titleKey(n)));
+
 async function _titleMatches(type, raw, lang, env) {
   const key = _titleKey(raw);
   // "Dune 1984" / "Dune (1984)": also the title alone, in that year. "Blade Runner 2049" stays whole.
   const ym = raw.match(/^(.+?)[\s(]+((?:18|19|20)\d\d)\)?$/);
   const yr = ym && Number(ym[2]) <= new Date().getUTCFullYear() + 3 ? Number(ym[2]) : null;
   const base = yr ? ym[1].trim() : null;
-  const [whole, inYear] = await Promise.all([
+  const [whole, inYear, ...english] = await Promise.all([
     _tmdbTitleSearch(type, raw, null, lang, env),
     base ? _tmdbTitleSearch(type, base, yr, lang, env).catch(() => []) : [],
+    _englishTitles(type, raw, null, lang, env),
+    base ? _englishTitles(type, base, yr, lang, env) : [],
   ]);
   const best = new Map();                      // id → {r, s}: the better reading of each result
   for (const x of [..._titleRank(whole, key, null), ..._titleRank(inYear, _titleKey(base), yr)]) {
     if (!best.has(x.r.id) || best.get(x.r.id).s < x.s) best.set(x.r.id, x);
   }
-  return [...best.values()].sort((a, b) => b.s - a.s || (a.s >= 3 ? (b.r.vote_count || 0) - (a.r.vote_count || 0) : 0));
+  for (const { r, s } of english.flat()) {
+    const own = best.get(r.id);
+    if (!own || own.s < s) best.set(r.id, { r: own?.r || r, s, byEnglish: !own || own.s < 2, english: own ? own.english : true });
+  }
+  const fame = Math.max(0, ...[...best.values()].filter(x => x.s === 3).map(x => x.r.vote_count || 0)), keys = [key, base && _titleKey(base)];
+  const rank = new Map([...best.values()].map(x => [x, x.s === 4 && _givesWay(x.r, keys, fame) ? 3 : x.s]));
+  return [...best.values()].sort((a, b) => rank.get(b) - rank.get(a) || (a.s >= 3 ? (b.r.vote_count || 0) - (a.r.vote_count || 0) : 0));
 }
 
 /* ─── /api/is-title — does Enter mean a film's name or a description? ───
- * GET ?q=&lang=<TMDB locale> → { title: boolean }. One TMDB search, no AI.
+ * GET ?q=&lang=<TMDB locale> → { title: boolean, tv: boolean }. One TMDB search each, no AI.
  * The search box invites a description, so Enter runs the vibe search unless the text is plainly
  * a known film's name. Vote floors keep descriptions out: "love" or "horror" are also obscure
  * films, so one word needs a well-known film. A franchise's name ("lord of the rings",
  * "harry potter") counts when it starts a well-known title. Anything unsure is false.
+ * tv: the same question about series, for a page that searches films, to offer its TV shows tab for
+ * "breaking bad". Never late because of it: false when that search is slow.
  */
 const TITLE_MAX_WORDS = 8;
 const TITLE_VOTES = { oneWord: 1000, exact: 100, franchise: 1000 };
+// Series have fewer votes, but there is also one called "Feel Good".
+const SERIES_VOTES = { oneWord: 1000, exact: 500, franchise: 1500 };
+// Famous series all the same, but as a word in the search box they say what a film should feel like.
+const SERIES_MOODS = new Set(['dark', 'evil', 'lost', 'love', 'supernatural', 'revenge', 'happy', 'weird', 'crazy', 'wild', 'sad', 'funny', 'scary']);
+const SERIES_MS = 750;         // of the 900 ms assets/closest.js waits
 const TITLE_GENRE_WORDS = new Set(['action', 'adventure', 'animation', 'comedy', 'crime', 'documentary', 'drama', 'family',
   'fantasy', 'history', 'horror', 'music', 'mystery', 'romance', 'thriller', 'war', 'western', 'science fiction', 'sci fi',
   'romantic comedy', 'dark comedy', 'true crime', 'film noir', 'noir', 'coming of age']);
 
+// Is one of these matches what a text of so many words plainly names?
+const _namesOne = (ranked, words, floor) => ranked.some(({ r, s }) => {
+  const votes = r.vote_count || 0;
+  if (s >= 4) return votes >= (words === 1 ? floor.oneWord : floor.exact);
+  return s >= 3 && words >= 2 && votes >= floor.franchise;
+});
+const _wordsIn = key => (key ? _titleBare(key).split(' ').length : 0);
+// The other kind of title's matches, or [] when they fail or take longer than `ms`.
+const _titleMatchesWithin = (ms, type, raw, lang, env) => {
+  let timer;
+  return Promise.race([_titleMatches(type, raw, lang, env).catch(() => []), new Promise(done => { timer = setTimeout(done, ms, []); })]).finally(() => clearTimeout(timer));
+};
+
 async function handleIsTitle(url, env, cors) {
-  const answer = title => new Response(JSON.stringify({ title }), { headers: { 'Content-Type': 'application/json', ...cors } });
+  const answer = (title, tv = false) => new Response(JSON.stringify({ title, tv }), { headers: { 'Content-Type': 'application/json', ...cors } });
   const raw = (url.searchParams.get('q') || '').trim().replace(/\s+/g, ' ').slice(0, 200);
   const rawLang = (url.searchParams.get('lang') || 'en-US').trim();
-  const lang = /^[a-z]{2}(-[A-Z]{2})?$/.test(rawLang) ? rawLang : 'en-US';
+  const lang = /^[a-z]{2}(-[A-Z]{2})?$/.test(rawLang) ? tmdbLang(rawLang) : 'en-US';
   const key = _titleKey(raw);
-  const words = key ? _titleBare(key).split(' ').length : 0;
+  const words = _wordsIn(key);
   if (!words || words > TITLE_MAX_WORDS || TITLE_GENRE_WORDS.has(key)) return answer(false);
+  const seriesP = SERIES_MOODS.has(key) ? [] : _titleMatchesWithin(SERIES_MS, 'tv', raw, lang, env);
   let ranked;
   try {
     ranked = await _titleMatches('movie', raw, lang, env);
@@ -928,14 +1081,12 @@ async function handleIsTitle(url, env, cors) {
     console.error(`[is-title] TMDB failed q="${raw.slice(0, 80)}" ${e.message}`);
     return answer(false);
   }
-  return answer(ranked.some(({ r, s }) => {
-    const votes = r.vote_count || 0;
-    if (s >= 4) return votes >= (words === 1 ? TITLE_VOTES.oneWord : TITLE_VOTES.exact);
-    return s >= 3 && words >= 2 && votes >= TITLE_VOTES.franchise;
-  }));
+  const title = _namesOne(ranked, words, TITLE_VOTES);
+  const series = await (title ? Promise.race([seriesP, new Promise(done => setTimeout(done, 250, []))]) : seriesP);   // a film's name hardly waits for it
+  return answer(title, _namesOne(series, words, SERIES_VOTES));
 }
 
-async function handleTitleSearch(url, env, cors, waitUntil) {
+async function handleTitleSearch(request, url, env, cors, waitUntil) {
   const t0 = Date.now();
   const json = (body, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...cors } });
@@ -943,9 +1094,9 @@ async function handleTitleSearch(url, env, cors, waitUntil) {
   const raw = (url.searchParams.get('q') || '').trim().replace(/\s+/g, ' ').slice(0, 200);
   const type = url.searchParams.get('type') === 'tv' ? 'tv' : 'movie';
   const rawLang = (url.searchParams.get('lang') || 'en-US').trim();
-  const lang = /^[a-z]{2}(-[A-Z]{2})?$/.test(rawLang) ? rawLang : 'en-US';
+  const lang = /^[a-z]{2}(-[A-Z]{2})?$/.test(rawLang) ? tmdbLang(rawLang) : 'en-US';
   const debug = url.searchParams.get('debug') === '1';
-  if (!raw) return json({ results: [], corrected: null, ai: false });
+  if (!raw) return json({ results: [], corrected: null, ai: false, other: null });
 
   const key = _titleKey(raw);
 
@@ -960,11 +1111,27 @@ async function handleTitleSearch(url, env, cors, waitUntil) {
   // A title with every word in it is the answer, unless it's a film hardly anyone has rated:
   // then the text may be a famous film's title in another language ("El Padrino" is also a
   // 2004 film, "Le Parrain" a film with no votes), so the AI is asked too. Its pick goes first.
-  const top = ranked[0];
-  const strong = top && top.s >= 2 && (top.r.vote_count || 0) >= (type === 'tv' ? 30 : 100);
+  const top = ranked[0], few = type === 'tv' ? 30 : 100;
+  const strong = top && top.s >= 2 && (top.r.vote_count || 0) >= few;
+  // Nothing people know has this name here, but something does among the other kind: "titanic" is also a series, with
+  // 109 votes to the film's 25,000.
+  const there = type === 'tv' ? 'movie' : 'tv', mine = Math.max(0, ...ranked.filter(x => x.s >= 4).map(x => x.r.vote_count || 0));
+  const otherP = mine >= 1000 ? Promise.resolve(null)
+    : _titleMatchesWithin(strong ? 300 : SERIES_MS, there, raw, lang, env).then(list =>
+      (_namesOne(mine >= few ? list.filter(x => (x.r.vote_count || 0) >= 20 * mine) : list, _wordsIn(key), there === 'tv' ? SERIES_VOTES : TITLE_VOTES) ? there : null));
   let fixes = null, corrected = null, fixed = [], via = null;
+  await Promise.all(ranked.filter(x => x.english).map(async x => { x.r = await _rowIn(type, x.r, lang, env); }));
+  // "parasite" on the Ukrainian page leads with «Паразити»: say why.
+  if (strong && top.byEnglish) {
+    top.r = await _readable(type, top.r, lang, env);
+    if (_titleScore(top.r, key) < 2) {
+      corrected = top.r.title || top.r.name;
+      via = 'translation';
+    }
+  }
   if (!strong) {
-    const aiP = env.AI ? _titleFixes(type, raw, key, { env, debug, waitUntil, model: debug && VIBE_ALT_MODELS[url.searchParams.get('fx')] }) : Promise.resolve(null);
+    const over = async () => foreign(request) || !!(await tooMany('typed', request, env));
+    const aiP = otherP.then(o => (o || !env.AI ? null : _titleFixes(type, raw, key, { env, debug, waitUntil, over, model: debug && VIBE_ALT_MODELS[url.searchParams.get('fx')] })));
     const translated = await _titleTranslated(type, ranked, key, env);
     if (translated.length) {
       fixed = translated;                        // certain: its own title in some language, exactly
@@ -976,14 +1143,16 @@ async function handleTitleSearch(url, env, cors, waitUntil) {
       if (fixed.length) via = 'ai';
     }
     // A note only when the text wasn't simply part of that title ("lord of rings" is).
+    if (fixed.length) fixed[0] = await _readable(type, fixed[0], lang, env);
     if (fixed.length && _titleScore(fixed[0], key) < 2) corrected = fixed[0].title || fixed[0].name;
   }
 
+  const other = await otherP;
   const ids = new Set(fixed.map(r => r.id));
   const results = [...fixed, ...ranked.map(x => x.r).filter(r => !ids.has(r.id))];
   console.log(`[title-search] "${raw.slice(0, 80)}" ${type} ${lang} | best=${ranked[0]?.s ?? 0} tmdb=${ranked.length}` +
     `${via === 'translation' ? ` translated → ${fixed.length}` : ''}${fixes ? ` ai=[${fixes.map(f => f.title).join(' | ')}] → ${fixed.length}` : ''} | ${Date.now() - t0}ms`);
-  return json({ results, corrected, via, ...(debug ? { debug: { fixes, best: ranked.slice(0, 5).map(x => [x.r.title || x.r.name, x.s]) } } : {}) });
+  return json({ results, corrected, via, other, ...(debug ? { debug: { fixes, best: ranked.slice(0, 5).map(x => [x.r.title || x.r.name, x.s]) } } : {}) });
 }
 
 /* Translate a short query to English using m2m100 (same model as desc translation).
@@ -1189,7 +1358,7 @@ async function handleWatchmodeSources(request, url, env, cors) {
                                   (Reddit tokens last 60min; refreshed
                                   5min early so a request never lands on
                                   one that just expired mid-flight)
-     reddit:reviews:v1:{tmdbId} — processed review list per movie, 36h
+     reddit:reviews:v2:{type}:{tmdbId} — processed review list per title, 36h
                                   TTL (inside the requested 24-48h
                                   window) — cached whether reviews were
                                   found or not, so a movie with zero
@@ -1197,7 +1366,9 @@ async function handleWatchmodeSources(request, url, env, cors) {
                                   searched on every view either.
    Graceful by construction, same contract as /watchmode/sources: missing
    secrets, a Reddit outage, or zero results all return 200 with an empty
-   `reviews` array — never breaks the page. An error response is
+   `reviews` array — never breaks the page. (404, also with one, for a number
+   TMDB doesn't know: the title searched for is TMDB's, never the caller's,
+   because what is found is kept for everybody.) An error response is
    deliberately NOT cached (unlike a real empty result) — same-movie
    requests are infrequent enough in practice that this doesn't risk
    hammering Reddit, and it means a transient outage self-heals on the
@@ -1239,16 +1410,18 @@ async function _redditToken(env) {
 }
 
 async function handleRedditReviews(request, url, env, cors, waitUntil) {
-  const json = body =>
+  const json = (body, status = 200) =>
     new Response(JSON.stringify(body), {
+      status,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600', ...cors },
     });
 
   const configured = !!(env.REDDIT_CLIENT_ID && env.REDDIT_CLIENT_SECRET);
   const tmdbId = url.searchParams.get('tmdb_id');
-  const title  = (url.searchParams.get('title') || '').trim();
+  const asked  = (url.searchParams.get('title') || '').trim();
+  const type   = ['movie', 'tv'].find(t => t === url.searchParams.get('type'));   // the pages don't send one yet
 
-  if (!tmdbId || !/^\d+$/.test(tmdbId) || !title) {
+  if (!tmdbId || !/^\d{1,9}$/.test(tmdbId) || !asked) {
     return json({ configured, reviews: [], error: 'tmdb_id and title required' });
   }
   if (!configured) {
@@ -1257,7 +1430,12 @@ async function handleRedditReviews(request, url, env, cors, waitUntil) {
     return json({ configured: false, reviews: [] });
   }
 
-  const cacheKey = `reddit:reviews:v1:${tmdbId}`;
+  let known;
+  try { known = await _titleById({ type, id: tmdbId, title: asked }, env); } catch (e) { return json({ configured: true, reviews: [], error: e.message }); }
+  if (!known) return json({ configured: true, reviews: [], error: 'No such title' }, 404);
+  const title = known.english.replace(/"/g, '');
+
+  const cacheKey = `reddit:reviews:v2:${known.type}:${tmdbId}`;
   if (env.MOVIES_CACHE) {
     try {
       const hit = await env.MOVIES_CACHE.get(cacheKey);
@@ -1560,10 +1738,10 @@ async function _tmdbPopularFallback(env, need, excludeIds = []) {
 
 /* ─── Vibe Check handler ─────────────────────────────────────
  * Two entry points, one destination:
- *   • Photo  (multipart/form-data, field "image") → Cloudflare LLaVA vision
+ *   • Photo  (multipart/form-data, field "image") → Cloudflare's Moondream vision
  *     model reads the mood/colour/setting → a natural-language "vibe" string.
- *   • Music  (JSON {url}) → fetch the link's OpenGraph title/description
- *     (Spotify/YouTube expose the track/video name there) → a "vibe" string.
+ *   • Music  (JSON {url}) → the OpenGraph title/description of a Spotify or YouTube
+ *     link, the only sites ever opened (functions/_lib/music.js) → a "vibe" string.
  * The vibe string is then handed to the SAME open-world curation path used by
  * /api/ai-search (_llmFirstCuration → _tmdbFindMovie), so the response shape is
  * identical to the aiCurated branch and the frontend renders it with the
@@ -1593,31 +1771,44 @@ async function handleVibeCheck(request, env, cors, waitUntil) {
 
       const buf = await file.arrayBuffer();
       if (buf.byteLength > 6 * 1024 * 1024) return json({ error: 'Image too large (max 6MB)' }, 413);
+      const over = await tooMany('ai', request, env, cors);
+      if (over) return over;
 
       let description = '';
       try {
-        const vResp = await env.AI.run('@cf/llava-hf/llava-1.5-7b-hf', {
-          image:  [...new Uint8Array(buf)],
-          prompt: 'Analyze the mood, colors, and setting of this image. Suggest 3 movie genres or specific cinematic themes that perfectly match this vibe. Be concise.',
-          max_tokens: 384,
+        // In pieces: String.fromCharCode can't take a whole photo's bytes as arguments.
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        const vResp = await env.AI.run('@cf/moondream/moondream3.1-9B-A2B', {
+          task: 'query',
+          image: `data:${/^image\/[\w.+-]+$/.test(file.type) ? file.type : 'image/jpeg'};base64,${btoa(bin)}`,
+          question: 'Describe this image in one plain sentence: what is in it, its colours and its mood. Then name three genres or themes with the same mood, without naming any film.',
+          reasoning: false,
+          max_tokens: 300,
+          stream: false,   // the docs call this the default, but without it the answer is streamed
         });
-        description = (vResp?.description || vResp?.response || '').toString().trim();
+        description = (vResp?.result?.answer || vResp?.answer || '').toString().trim();
       } catch (e) {
         console.error('[vibe-check:vision] failed:', e.message);
         return json({ error: 'Vision analysis failed' }, 502);
       }
       if (!description) return json({ error: 'Could not read the image vibe' }, 502);
 
-      vibeSource = description.replace(/\s+/g, ' ').slice(0, 140);
+      // Shown as "The AI saw: …": the first clause, cut between words.
+      vibeSource = description.replace(/\s+/g, ' ').split(/[.;:]\s/)[0].replace(/[.;:]$/, '');
+      if (vibeSource.length > 140) vibeSource = vibeSource.slice(0, 140).replace(/\s+\S*$/, '') + '…';
       vibeQuery  = `A film matching this mood, colour palette and atmosphere: ${description}`;
     } else {
       /* ── Music vibe: read the link's OpenGraph metadata ── */
       mode = 'music';
       const body = await request.json();
-      const link = (body.url || '').toString().trim().slice(0, 500);
-      if (!link || !/^https?:\/\//i.test(link)) return json({ error: 'No valid link provided' }, 400);
+      const link = (body.url || '').toString().trim().slice(0, 500), song = musicLink(link);
+      if (!song) return json({ error: 'No valid link provided' }, 400);
+      const over = await tooMany('ai', request, env, cors);
+      if (over) return over;
 
-      const meta = await _musicMeta(link);
+      const meta = await musicMeta(song);
       vibeSource = meta || link;
       vibeQuery  = `A film that matches the mood, energy and emotional tone of this music: "${meta || link}"`;
     }
@@ -1664,32 +1855,6 @@ async function handleVibeCheck(request, env, cors, waitUntil) {
   } catch (e) {
     console.error('[vibe-check] curation failed:', e.message);
     return json({ error: 'Vibe curation failed' }, 502);
-  }
-}
-
-/* Fetch a music link's OpenGraph title/description (Spotify & YouTube expose the
- * track/video name there) → a compact "Artist — Song" label. Best-effort: any
- * failure returns '' so the caller falls back to the raw URL. */
-async function _musicMeta(url) {
-  try {
-    const r = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; FindFilm.ai/1.0; +https://findfilm.ai)' },
-      redirect: 'follow',
-    });
-    if (!r.ok) return '';
-    const html = (await r.text()).slice(0, 200000);
-    const pick = (prop) => {
-      const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`, 'i'))
-             || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${prop}["']`, 'i'));
-      return m ? m[1].trim() : '';
-    };
-    const title = pick('og:title');
-    const desc  = pick('og:description');
-    let out = title;
-    if (desc && desc.length <= 120) out = title ? `${title} — ${desc}` : desc;
-    return (out || '').replace(/\s+/g, ' ').replace(/&amp;/g, '&').slice(0, 200);
-  } catch {
-    return '';
   }
 }
 
@@ -1753,6 +1918,9 @@ async function handleTasteDna(request, env, cors) {
            (genres ? ` · ${genres}` : '');
   }).filter(Boolean).join('\n');
 
+  const over = await tooMany('ai', request, env, cors);
+  if (over) return over;
+
   let aiResp;
   try {
     aiResp = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
@@ -1802,7 +1970,9 @@ async function handleTasteDna(request, env, cors) {
 
 /* ─── AI semantic search handler ───────────────────────────── */
 
-async function handleAISearch(request, env, cors, waitUntil) {
+// over: asks the limit; /api/vibe-search passes its own, so that a search it hands over counts once. intent: what it
+// has read in the request already, which saves a model call and a second or two.
+async function handleAISearch(request, env, cors, waitUntil, over = once(() => tooMany('ai', request, env, cors)), intent = null) {
   const json = (body, status = 200) =>
     new Response(JSON.stringify(body), {
       status,
@@ -1841,7 +2011,7 @@ async function handleAISearch(request, env, cors, waitUntil) {
   // query + hard exclusions; 6-hour TTL keeps it fresh against the daily catalog.
   const _norm   = query.toLowerCase().replace(/\s+/g, ' ').trim();
   const _exKey  = exclude.length ? '|x:' + exclude.map(x => x.toLowerCase()).sort().join(',') : '';
-  const cacheKey = `ais:v2:${_norm}${_exKey}`.slice(0, 480);
+  const cacheKey = `ais:v3:${_norm}${_exKey}`.slice(0, 480);
   const cacheWrite = (payload) => {
     if (!env.MOVIES_CACHE) return;
     const w = env.MOVIES_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: 21600 }).catch(() => {});
@@ -1865,10 +2035,11 @@ async function handleAISearch(request, env, cors, waitUntil) {
   // it also strips voice-dictation rambling (filler, false starts, repetition)
   // from English queries, while preserving every plot detail/mood/constraint the
   // user actually described. Raw `query` is only kept as a fallback if parsing fails.
-  let intent = null;
   let searchQuery = query;                      // English query fed to EVERY search path
   if (env.AI) {
-    intent = await _parseIntent(query, env);
+    const denied = await over();
+    if (denied) return denied;
+    intent ||= await _parseIntent(query, env);
     if (intent) {
       const cleanedQuery =
         (intent.english_query || intent.clean_title_guess || intent.english_keywords || '').trim();
@@ -1909,11 +2080,12 @@ async function handleAISearch(request, env, cors, waitUntil) {
 
   // Actor-focused queries ("Best movies with Leonardo DiCaprio") bypass the
   // closed-world KV catalog entirely — they return real TMDB filmography data.
+  // Not "with Jim Carrey where he cannot lie": a plot is for the curator below.
   // Any failure here (actor not found, TMDB error) falls through unchanged to
   // the existing catalog-embedding flow below. Reuses the intent parsed above.
   if (env.AI && env.TMDB_KEY && intent) {
     try {
-      if (intent.intent === 'actor_search' && intent.actor_name) {
+      if (intent.intent === 'actor_search' && intent.actor_name && _onlyPerson(query, intent.actor_name, searchQuery, _userLang)) {
         const actorResult = await _actorMovies(intent.actor_name, env);
         if (actorResult && actorResult.movies.length) {
           const { personName, movies: actorMovies } = actorResult;
@@ -2328,7 +2500,7 @@ async function handleAISearch(request, env, cors, waitUntil) {
    the metadata) plus vibeSearch/match, so the AI panel renders it as is.
    Person queries and any failure go to handleAISearch. ?debug=1 adds the
    parse, the stage timings, the reply model's input and answer, and the scored
-   list (and skips the cache). KV cache: vbs:v5:<sha-256 of query + exclusions>,
+   list (and skips the cache). KV cache: vbs:v7:<sha-256 of query + exclusions>,
    6h when every stage worked, else 5 min.
 ════════════════════════════════════════════════════════════════════ */
 // Two reads at once. The 8B (~1s) writes the rewrite, the imagined overview and the limits, so the
@@ -2547,6 +2719,24 @@ function _vibeReplyJSON(out) {
   return null;
 }
 
+// Nobody can have meant this: one letter, words without a vowel ("qwrtpsdf"), keys side by side ("asdfghjkl"), two or
+// three letters over and over ("zzzz", "ываывааыв"). Only alphabets that write their vowels, and nothing as short as
+// RRR or TMNT, which are films.
+const _plainLetters = text => String(text).toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '');
+const _KEY_ROWS = ['qwertyuiop', 'qwertzuiop', 'azertyuiop', 'asdfghjkl', 'zxcvbnm', 'йцукенгшщзхъ', 'фывапролджэ', 'фівапролджє', 'ячсмитьбю'].map(r => _plainLetters(r));
+const _KEYS_BOTH_WAYS = [..._KEY_ROWS, ..._KEY_ROWS.map(r => [...r].reverse().join(''))];
+function _vibeNonsense(query) {
+  const words = _plainLetters(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return words.length > 0 && words.every(w => {
+    if (!/^[\p{Script=Latin}\p{Script=Cyrillic}]+$/u.test(w)) return false;
+    const kinds = new Set(w).size;
+    return (w.length === 1 && words.length === 1) || (w.length >= 4 && kinds === 1) || (w.length >= 5 && _KEYS_BOTH_WAYS.some(r => r.includes(w))) || (w.length >= 5 && !/[aeiouyæøœıаеєиіоуюяыэё]/u.test(w)) || (w.length >= 8 && kinds <= 3);
+  });
+}
+// The 8B's rewrite of something it could make nothing of. ("movie" comes back like this too, and means it.)
+const _VIBE_EMPTY = /^(i['’]?m|i am)? ?(just )?(looking|searching) for (a|any|some) (film|movie)s?\.?$/i;
+const _VIBE_ANY = /^(a |any |some )?(good )?(movies?|films?|cine|cinema|pel[ií]culas?|filme|фільми?|кіно|电影|影片|فيلم|أفلام)$/i;
+
 // A metadata record (see tools/vibe/ingest.mjs) → the TMDB row fromTMDb() expects.
 function _vibeRow(id, m) {
   return {
@@ -2584,16 +2774,17 @@ async function handleVibeSearch(request, url, env, cors, waitUntil) {
   if (!query) return json({ error: 'Missing query' }, 400);
 
   // The old path, for person queries and as the safety net: same body, fresh Request.
-  const legacy = () => handleAISearch(new Request(request.url, {
+  const over = once(() => tooMany('ai', request, env, cors));
+  const legacy = intent => handleAISearch(new Request(request.url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, exclude }),
-  }), env, cors, waitUntil);
+  }), env, cors, waitUntil, over, intent);
   if (!env.VECTORIZE || !env.AI) return legacy();
 
   const debug = url.searchParams.get('debug') === '1';
   // A fixed-length key whatever the query's script (KV keys stop at 512 bytes).
   const keyText = query.toLowerCase().replace(/\s+/g, ' ') + (exclude.length ? '|x:' + [...exclude].sort().join(',') : '');
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(keyText)));
-  const cacheKey = 'vbs:v5:' + [...digest].map(b => b.toString(16).padStart(2, '0')).join('');
+  const cacheKey = 'vbs:v7:' + [...digest].map(b => b.toString(16).padStart(2, '0')).join('');
   if (env.MOVIES_CACHE && !debug) {
     try {
       const hit = await env.MOVIES_CACHE.get(cacheKey);
@@ -2610,6 +2801,8 @@ async function handleVibeSearch(request, url, env, cors, waitUntil) {
     const w = env.MOVIES_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl }).catch(() => {});
     if (waitUntil) waitUntil(w);
   };
+  const denied = await over();
+  if (denied) return denied;
   const pickModel = key => (debug && VIBE_ALT_MODELS[url.searchParams.get(key)]) || null;
   const ctx = {
     query, exclude, env, debug, remember,
@@ -2620,7 +2813,7 @@ async function handleVibeSearch(request, url, env, cors, waitUntil) {
   if (debug || !/text\/event-stream/.test(request.headers.get('Accept') || '')) {
     try {
       const out = await _vibeRun(ctx, () => {});
-      return out.legacy ? legacy() : json(out.payload);
+      return out.legacy ? legacy(out.intent) : json(out.payload);
     } catch (e) {
       console.error('[vibe-search] failed, using /api/ai-search:', e.message);
       return legacy();
@@ -2638,13 +2831,13 @@ async function handleVibeSearch(request, url, env, cors, waitUntil) {
     if (event === 'results') shown = true;
     return writer.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).catch(() => {});
   };
-  const fallback = async () => {
-    try { emit('final', await (await legacy()).json()); } catch { emit('error', { error: 'search failed' }); }
+  const fallback = async intent => {
+    try { emit('final', await (await legacy(intent)).json()); } catch { emit('error', { error: 'search failed' }); }
   };
   const run = (async () => {
     try {
       const out = await _vibeRun(ctx, emit);
-      if (out.legacy) await fallback();
+      if (out.legacy) await fallback(out.intent);
     } catch (e) {
       console.error('[vibe-search] failed mid-stream:', e.message);
       if (!shown) await fallback();               // cards already on screen stay; nothing replaces them
@@ -2664,9 +2857,10 @@ async function handleVibeSearch(request, url, env, cors, waitUntil) {
 /* ─── /api/tonight — Tonight's Three ───
  * POST { genres?: [TMDB ids, the visitor's top two], day?: 'YYYY-MM-DD' (their own date) }
  * → { day, personal, sets: [{ safe, surprise, comfort }, ...] }. Each film is a TMDB-shaped row plus
- * runtime, why (the one-line feel written at ingest) and stream ({name, logo} or null).
+ * runtime, why (the one-line feel written at ingest), stream ({name, logo} or null) and backdrop
+ * (a still with no words on it: a path or null).
  * The code picks the films (functions/_lib/tonight.js). Among a role's candidates, films the visitor
- * can stream in their country go first. KV: t3:v2:<day>:<taste>:<country>, about a day and a half.
+ * can stream in their country go first. KV: t3:v3:<day>:<taste>:<country>, about a day and a half.
  * ?debug=1 skips the cache and takes any day, for tools/vibe/tonight-bench.mjs.
  */
 async function handleTonight(request, url, env, cors, waitUntil) {
@@ -2684,11 +2878,13 @@ async function handleTonight(request, url, env, cors, waitUntil) {
   const asked = /^\d{4}-\d{2}-\d{2}$/.test(String(body.day)) ? String(body.day) : '';
   const day = debug && asked ? asked : nearby.includes(asked) ? asked : nearby[1];
   const country = _resolveRegion(request, url);
-  const cacheKey = `t3:v2:${day}:${taste.join('-') || 'any'}:${country}`;
+  const cacheKey = `t3:v3:${day}:${taste.join('-') || 'any'}:${country}`;
   if (!debug) {
     const hit = await env.MOVIES_CACHE?.get(cacheKey, 'json').catch(() => null);
     if (hit) return json(hit);
   }
+  const over = await tooMany('small', request, env, cors);
+  if (over) return over;
 
   try {
     const queries = tonightQueries(day, taste);
@@ -2709,11 +2905,12 @@ async function handleTonight(request, url, env, cors, waitUntil) {
     }));
 
     const everyone = new Map(pools.flatMap(([, list]) => list).map(x => [x.id, x]));
-    const stream = new Map(await Promise.all([...everyone.keys()].map(async id => [id, await _tonightStream(_tonightId(id), country, env)])));
-    const sets = tonightSets(Object.fromEntries(pools), { taste, streamable: x => !!stream.get(x.id) }).map(set =>
+    const extra = new Map(await Promise.all([...everyone.keys()].map(async id => [id, await _tonightStream(_tonightId(id), country, env)])));
+    const sets = tonightSets(Object.fromEntries(pools), { taste, streamable: x => !!extra.get(x.id).stream }).map(set =>
       Object.fromEntries(TONIGHT_ROLES.map(role => {
         const x = set[role];
-        return [role, { ..._vibeRow(_tonightId(x.id), x.metadata), runtime: x.metadata.runtime || null, why: x.metadata.f || '', stream: stream.get(x.id) || null }];
+        const { stream, backdrop } = extra.get(x.id);
+        return [role, { ..._vibeRow(_tonightId(x.id), x.metadata), runtime: x.metadata.runtime || null, why: x.metadata.f || '', stream, backdrop: backdrop || x.metadata.b || null }];
       })));
 
     const payload = { day, personal: taste.length > 0, sets };
@@ -2727,16 +2924,19 @@ async function handleTonight(request, url, env, cors, waitUntil) {
 
 const _tonightId = vectorId => Number(String(vectorId).slice(1));
 
-// The service that has this film on subscription in this country, or null.
+// One TMDB request per film: the service that has it on subscription in this country, and its best still.
 async function _tonightStream(id, country, env) {
   try {
-    const r = await fetch(`https://api.themoviedb.org/3/movie/${id}/watch/providers?api_key=${env.TMDB_KEY}`, { headers: { 'User-Agent': 'FindFilm.ai/1.0' } });
-    if (!r.ok) return null;
-    const services = (await r.json()).results?.[country]?.flatrate || [];
+    const r = await fetch(`https://api.themoviedb.org/3/movie/${id}?append_to_response=watch%2Fproviders,images&include_image_language=null&api_key=${env.TMDB_KEY}`, { headers: { 'User-Agent': 'FindFilm.ai/1.0' } });
+    if (!r.ok) return { stream: null, backdrop: null };
+    const d = await r.json();
+    const services = d['watch/providers']?.results?.[country]?.flatrate || [];
     // Lowest display_priority is TMDB's own "best known here". Bloodstream lists Disney classics it doesn't plausibly carry.
     const service = services.filter(p => !/bloodstream/i.test(p.provider_name)).sort((a, b) => (a.display_priority ?? 999) - (b.display_priority ?? 999))[0];
-    return service ? { name: service.provider_name, logo: service.logo_path || null } : null;
-  } catch { return null; }
+    // "null" images carry no language: no title printed across the picture.
+    const still = (d.images?.backdrops || []).filter(i => !i.iso_639_1).sort((a, b) => b.vote_average - a.vote_average || b.vote_count - a.vote_count)[0];
+    return { stream: service ? { name: service.provider_name, logo: service.logo_path || null } : null, backdrop: still?.file_path || d.backdrop_path || null };
+  } catch { return { stream: null, backdrop: null }; }
 }
 
 async function handleVibeDial(request, env, cors, waitUntil) {
@@ -2759,6 +2959,8 @@ async function handleVibeDial(request, env, cors, waitUntil) {
   const cacheKey = 'vbd:v2:' + [...digest].map(b => b.toString(16).padStart(2, '0')).join('');
   const hit = await env.MOVIES_CACHE?.get(cacheKey, 'json').catch(() => null);
   if (hit) return json(hit);
+  const over = await tooMany('small', request, env, cors);
+  if (over) return over;
 
   try {
     const emb = await env.AI.run(VIBE_EMBED_MODEL, { text: [dialQuery(dial, text)] });
@@ -2780,8 +2982,11 @@ async function handleVibeDial(request, env, cors, waitUntil) {
   }
 }
 
+// The language the 8B says a request is in. It takes short Ukrainian ones for Russian, which has none of these letters.
+const _readLanguage = (query, said) => (/[іїєґ]/i.test(query) ? 'uk' : /^[a-z]{2}$/.test(String(said || '')) ? said : 'en');
+
 /* The vibe-search run (see the block above handleVibeSearch). emit(event, data) gets each stage
-   as it is ready; it returns {payload} or {legacy: true} (hand the query to /api/ai-search). */
+   as it is ready; it returns {payload} or {legacy: true, intent?} (hand the query to /api/ai-search). */
 async function _vibeRun({ query, exclude, env, debug, remember, models }, emit) {
   const t0 = Date.now(), ms = {};
   const year = new Date().getUTCFullYear();
@@ -2807,10 +3012,12 @@ async function _vibeRun({ query, exclude, env, debug, remember, models }, emit) 
   const person = String(read.person || '').trim();
   const qKey = _vibeTitleKey(query), qWordSet = new Set(qKey.split(' '));
   const named = person.length > 2 && (!qKey || _vibeTitleKey(person).split(' ').some(w => w.length >= 3 && qWordSet.has(w)));
+  // /api/ai-search then tells "tom hanks" from "tom hanks stuck in an airport" (_onlyPerson). The second goes to its
+  // curator, which knows who was in what, where the index only knows plots.
   if (read.route === 'person' && named && await _vibeIsPerson(person, env)) {
-    console.log(`[vibe-search] "${query.slice(0, 80)}" → the actor path for "${person}"`);
+    console.log(`[vibe-search] "${query.slice(0, 80)}" → /api/ai-search, for "${person}"`);
     remember({ delegate: 'person' }, 21600);
-    return { legacy: true };
+    return { legacy: true, intent: { intent: 'actor_search', actor_name: person, english_query: read.english, user_language: _readLanguage(query, read.userLanguage) } };
   }
   // A query that is just a film's title ("Godzilla Minus Zero"): looked up by that title, and a film
   // of exactly that name in the catalog goes first. The 70B can't name a film out this week, and the
@@ -2876,7 +3083,9 @@ async function _vibeRun({ query, exclude, env, debug, remember, models }, emit) 
   // The cards wait for the 70B only so long (VIBE_PICK_WAIT_MS): it is usually back in 1-3s, and past
   // that the search goes on without its picks (such an answer is cached for minutes, not hours: see pickOk).
   const pick = await Promise.race([pickP, new Promise(r => setTimeout(() => r({}), Math.max(0, VIBE_PICK_WAIT_MS - (Date.now() - t0))))]);
-  const kind = ['described', 'plenty', 'rare'].includes(pick.kind) ? pick.kind : 'plenty';
+  // No request at all: the answer says so (match: 'none'), unless a film really has that name.
+  const nothing = _vibeNonsense(query) || (_VIBE_EMPTY.test(english) && !/\s/.test(query) && !_VIBE_ANY.test(query));
+  const kind = nothing ? 'rare' : ['described', 'plenty', 'rare'].includes(pick.kind) ? pick.kind : 'plenty';
   // "The new Godzilla movie": the newest fits go first. The 70B's picks for it are as old as its
   // training (it named Godzilla vs. Kong), so then only a pick from the last two years gets its bonus.
   const newest = pick.newest === true || yearMin >= year - 2;
@@ -2996,13 +3205,16 @@ async function _vibeRun({ query, exclude, env, debug, remember, models }, emit) 
   const firstPick = kind === 'described' && lead.id === firstGuessId && read.route !== 'title' && !(newest && !recency(lead.m));
   // Never a film they excluded by name ("…not groundhog day"): forcing its fit would keep it on top.
   const excludedTitle = exclude.some(x => { const k = _vibeTitleKey(x); return k && _vibeTitleKey(lead.m.t).includes(k); });
-  const found = !excludedTitle && !!(lead.named || firstPick || (kind === 'described' && newHit(lead)) || rrSure);
+  const found = !excludedTitle && !!(lead.named || (!nothing && (firstPick || (kind === 'described' && newHit(lead)) || rrSure)));
 
   // The cards, now: the top 8 in blend order, each with its "feel" line until FF Bot's reasons arrive.
   const vibeTagOf = e => String(e.m.vt || '').split('|').filter(Boolean)[0];
   const interimMessage = found ? 'I think I found it!'
     : kind === 'rare' ? 'No film is exactly like that, but these come closest.' : 'Here are some I think you\'ll love.';
-  const userLanguage = /^[a-z]{2}$/.test(String(read.userLanguage || '')) ? read.userLanguage : 'en';
+  // Our own lines, unlike the AI's, have a name: in another language the page says its own ai.msg.<messageKey>,
+  // with messageTitleId's title. An answer without a messageKey is FF Bot's own words.
+  const interimKey = { messageKey: found ? 'foundShort' : kind === 'rare' ? 'near' : 'love', ...(found ? { messageTitleId: lead.id } : {}) };
+  const userLanguage = _readLanguage(query, read.userLanguage);
   const first = ranked.slice(0, 8);
   emit('results', {
     aiCurated: true, vibeSearch: true, interim: true,
@@ -3011,7 +3223,7 @@ async function _vibeRun({ query, exclude, env, debug, remember, models }, emit) 
     reasons: Object.fromEntries(first.filter(e => e.m.f).map(e => [e.id, e.m.f])),
     tags: {},
     vibeTags: Object.fromEntries(first.filter(vibeTagOf).map(e => [e.id, vibeTagOf(e)])),
-    message: interimMessage, translatedQuery: english, userLanguage,
+    message: interimMessage, ...interimKey, translatedQuery: english, userLanguage,
   });
   ms.results = Date.now() - t0;
 
@@ -3075,15 +3287,17 @@ async function _vibeRun({ query, exclude, env, debug, remember, models }, emit) 
   });
   const said = ['exact', 'close', 'none'].includes(reply?.match) ? reply.match : 'close';
   // A described film the reply graded 3 was found, whatever its match says.
-  const match = found ? 'exact'
+  const match = found ? 'exact' : nothing ? 'none'
     : kind === 'rare' ? (said === 'none' ? 'none' : 'close') : kind === 'plenty' || [...fit.values()].includes(3) ? 'exact' : said;
   // FF Bot's line must agree with the answer: an exact one is handed over without hedging (on moods
   // the 8B said "none exactly fit your 100-minute limit, sorry!" over films the filter kept under 100).
   let message = typeof reply?.message === 'string' && reply.message.trim() ? reply.message.trim().slice(0, 240) : null;
+  let messageKey = message ? null : interimKey;
   if (message && match === 'exact' && said !== 'exact' && movies[0] && _VIBE_MESSAGE_DOUBT.test(message)) {
     console.log(`[vibe-search] hedging message replaced: "${message.slice(0, 120)}"`);
     const title = movies[0].title + (/[!?.]$/.test(movies[0].title) ? '' : '!');
     message = found ? `I think I found it: ${title}` : `I'd start with ${title}`;
+    messageKey = { messageKey: found ? 'found' : 'start', messageTitleId: movies[0].id };
   }
   const payload = {
     aiCurated: true,
@@ -3096,7 +3310,7 @@ async function _vibeRun({ query, exclude, env, debug, remember, models }, emit) 
     suggestedRefinements: (Array.isArray(reply?.refinements) ? reply.refinements : [])
       .filter(x => typeof x === 'string').map(x => x.replace(/^\s*(mood|era|place|setting|story|kind of story)\s*:\s*/i, '').trim().slice(0, 30)).filter(Boolean).slice(0, 4),
     // FF Bot always says something, even if the reply call failed (the 8B misses JSON mode now and then).
-    message: message || interimMessage,
+    message: message || interimMessage, ...messageKey,
     translatedQuery: english,
     userLanguage,
   };
@@ -3162,6 +3376,8 @@ async function handleGroupPicker(request, env, cors, waitUntil) {
   const cached = await env.MOVIES_CACHE.get('new-releases');
   if (!cached) return json({ error: 'Movie cache empty', hint: 'Daily sync has not run yet' }, 404);
   const movies = JSON.parse(cached);
+  const over = await tooMany('ai', request, env, cors);
+  if (over) return over;
 
   // Compact catalog string, identical format to ai-search.
   const catalog = movies.map(m => {
@@ -3293,67 +3509,13 @@ async function handleRx(type, id, env, cors) {
    love it (by the titles it compares to), what watching it is like, and an
    honest reason to skip it. The model gets TMDB's facts (genres, length,
    director or creators, cast, keywords, languages), fetched here, so every
-   line is about this title; the client's title and overview are the fallback.
-   Cached in KV (fit:v2:<type>:<id>:<lang>) so repeat opens are instant.
+   line is about this title. While TMDB doesn't answer, the client's title and
+   overview stand in, but such a take is shown to that visitor only: what is kept
+   for everybody is never written from what somebody sent. 404: no such title.
+   In all nine languages; the prompt, the models and the checks are in
+   _lib/fit.js. Cached in KV (fit:v5:<type>:<id>:<lang>) so repeat opens
+   are instant.
 ════════════════════════════════════════════════════════════════════ */
-// The site's languages, by the name the model is asked to write in.
-const _FIT_LANGS = { en: 'English', es: 'Spanish', fr: 'French', zh: 'Simplified Chinese', ar: 'Arabic', uk: 'Ukrainian', de: 'German', sv: 'Swedish', no: 'Norwegian (Bokmål)' };
-const FIT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const _FIT_SCHEMA = {
-  type: 'object',
-  properties: { forYou: { type: 'string' }, experience: { type: 'string' }, skipIf: { type: 'string' } },
-  required: ['forYou', 'experience', 'skipIf'],
-};
-
-// Tuned on 18 films and series in four languages. Without the facts it wrote "Horror fans will love
-// this" for every horror film. Banning every stock opener made it worse: "Lovers of" and
-// "Be prepared for" took their place, the comparisons got sloppier and the Ukrainian broke.
-function _fitPrompt(type, lang) {
-  const what = type === 'tv' ? 'series' : 'film';
-  return `You are FF Bot, the film-obsessed robot of FindFilm.ai, giving a friend your honest, spoiler-free take on one ${what}: warm, witty and specific. Use what you know about this ${what} as well as the facts given. Every sentence must be true of THIS ${what} and no other.
-
-Return JSON with three values, each one sentence of 12-24 words:
-- forYou: who will love it, through a taste they already have: name one or two well-known titles or filmmakers a sharp critic would compare it to (close in tone and story, not just genre), and the hook that will grab them.
-- experience: what watching it actually feels like: the pace, the tone and the standout thing (a performance, the score, the look, the writing), with a concrete detail. Don't open it with "Watching".
-- skipIf: an honest, specific reason someone might not enjoy it (graphic violence, a slow first hour, a bleak tone, its length, subtitles, but only if it isn't in English; a cliffhanger ending), said kindly.
-A little humour is welcome where it fits. Write titles without straight double quotes. Never reveal twists, character fates or the ending. Never write lines that would fit any ${what}, like "fans of the genre will love this", "an emotional rollercoaster" or "a must-watch".` +
-    (lang !== 'en' ? `\nWrite the three values in ${_FIT_LANGS[lang]}, the way a native speaker would say them, never word for word from English, with other titles under their usual ${_FIT_LANGS[lang]} names; keep the JSON keys in English.` : '');
-}
-
-// TMDB's details (English, with credits and keywords) → the fact sheet the model reads.
-function _fitFacts(type, d) {
-  const title = d.title || d.name, orig = d.original_title || d.original_name;
-  const year = (d.release_date || d.first_air_date || '').slice(0, 4);
-  const makers = type === 'tv'
-    ? (d.created_by || []).map(p => p.name)
-    : (d.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name);
-  const cast = (d.credits?.cast || []).slice(0, 4).map(c => c.name);
-  const keywords = (d.keywords?.keywords || d.keywords?.results || []).slice(0, 12).map(k => k.name);
-  // Its own language first: "English (some French, German)" is not a subtitled film.
-  const spoken = d.spoken_languages || [];
-  const own = spoken.find(l => l.iso_639_1 === d.original_language);
-  const others = spoken.filter(l => l !== own).slice(0, 2).map(l => l.english_name);
-  const languages = own ? own.english_name + (others.length ? ` (some ${others.join(', ')})` : '') : others.join(', ');
-  const length = type === 'tv'
-    ? [d.number_of_seasons && `${d.number_of_seasons} season${d.number_of_seasons > 1 ? 's' : ''}`,
-       d.number_of_episodes && `${d.number_of_episodes} episodes`,
-       d.episode_run_time?.[0] && `about ${d.episode_run_time[0]} min each`,
-       d.status === 'Ended' && 'ended'].filter(Boolean).join(', ')
-    : d.runtime ? `${d.runtime} min` : '';
-  return [
-    `${type === 'tv' ? 'TV series' : 'Film'}: ${title}${year ? ` (${year})` : ''}`,
-    orig && orig !== title && `Original title: ${orig}`,
-    languages && `Language: ${languages}`,
-    d.genres?.length && `Genres: ${d.genres.map(g => g.name).join(', ')}`,
-    length && `Length: ${length}`,
-    makers.length && `${type === 'tv' ? 'Created by' : 'Directed by'}: ${makers.slice(0, 2).join(', ')}`,
-    cast.length && `Starring: ${cast.join(', ')}`,
-    d.tagline && `Tagline: ${d.tagline}`,
-    keywords.length && `Keywords: ${keywords.join(', ')}`,
-    d.overview && `Overview: ${String(d.overview).replace(/[\n\r]+/g, ' ').slice(0, 600)}`,
-  ].filter(Boolean).join('\n');
-}
-
 async function handleFitSummary(request, env, cors, waitUntil) {
   const json = (body, status = 200) =>
     new Response(JSON.stringify(body), {
@@ -3367,8 +3529,8 @@ async function handleFitSummary(request, env, cors, waitUntil) {
   try {
     const body = await request.json();
     id       = Number(body.id);
-    type     = body.type === 'tv' ? 'tv' : 'movie';             // Cinematic sends type + lang; Classic sends neither
-    lang     = _FIT_LANGS[body.lang] ? body.lang : 'en';
+    type     = body.type === 'tv' ? 'tv' : 'movie';             // an old Classic page in an open tab sends neither
+    lang     = Object.hasOwn(FIT_LANGS, String(body.lang)) ? String(body.lang) : 'en';
     title    = (body.title || '').toString().trim().slice(0, 200);
     year     = (body.year || '').toString().trim().slice(0, 8);
     genres   = Array.isArray(body.genres)
@@ -3379,11 +3541,11 @@ async function handleFitSummary(request, env, cors, waitUntil) {
     return json({ error: 'Invalid JSON body' }, 400);
   }
 
-  if (!Number.isInteger(id) || !title) return json({ error: 'Missing id or title' }, 400);
+  if (!Number.isInteger(id) || id < 1 || !title) return json({ error: 'Missing id or title' }, 400);
   if (!env.AI) return json({ error: 'AI not available' }, 503);
 
   // ── KV cache lookup ──────────────────────────────────────────────
-  const cacheKey = `fit:v2:${type}:${id}:${lang}`;
+  const cacheKey = `fit:v5:${type}:${id}:${lang}`;
   if (env.MOVIES_CACHE) {
     try {
       const hit = await env.MOVIES_CACHE.get(cacheKey);
@@ -3394,54 +3556,17 @@ async function handleFitSummary(request, env, cors, waitUntil) {
     } catch {}
   }
 
-  // TMDB's facts, in English for the model whatever the page's language; 3s, else what the client sent.
-  let facts = '';
-  if (env.TMDB_KEY) {
-    try {
-      const u = new URL(`https://api.themoviedb.org/3/${type}/${id}`);
-      u.searchParams.set('api_key', env.TMDB_KEY);
-      u.searchParams.set('language', 'en-US');
-      u.searchParams.set('append_to_response', 'credits,keywords');
-      const r = await fetch(u.toString(), { headers: { 'User-Agent': 'FindFilm.ai/1.0' }, signal: AbortSignal.timeout(3000) });
-      if (r.ok) facts = _fitFacts(type, await r.json());
-    } catch (e) {
-      console.error('[fit-summary] TMDB details failed:', e.message);
-    }
-  }
-  if (!facts) {
-    facts = `${type === 'tv' ? 'TV series' : 'Film'}: ${title}${year ? ` (${year})` : ''}\n` +
-      (genres ? `Genres: ${genres}\n` : '') +
-      (overview ? `Overview: ${overview}` : '');
-  }
-
   try {
-    const aiResp = await env.AI.run(FIT_MODEL, {
-      messages: [
-        { role: 'system', content: _fitPrompt(type, lang) },
-        { role: 'user',   content: facts },
-      ],
-      response_format: { type: 'json_schema', json_schema: _FIT_SCHEMA },
-      max_tokens:  400,
-      temperature: 0.35,
-    });
-    const result = _vibeJSON(aiResp);
-    if (!result) throw new Error(`Unexpected AI response: ${JSON.stringify(aiResp).slice(0, 200)}`);
-
-    // A value cut short (a title in "straight quotes" ends the JSON string: "Liebhaber von") is dropped.
-    const clean = s => {
-      const v = typeof s === 'string' ? s.trim().replace(/[\n\r]+/g, ' ').slice(0, 240) : '';
-      return v.length >= 25 ? v : '';
-    };
-    const forYou     = clean(result.forYou);
-    const skipIf     = clean(result.skipIf);
-    const experience = clean(result.experience);
+    const { forYou, skipIf, experience, unknown, over, sure } = await writeTake({ type, id, lang, client: { title, year, genres, overview }, before: () => tooMany('ai', request, env, cors) }, env);
+    if (unknown) return json({ error: 'No such title' }, 404);
+    if (over) return over;
 
     if (!forYou && !skipIf && !experience) throw new Error('Empty fit summary');
 
     const payload = { id, forYou, skipIf, experience };
 
     // ── Cache write (30-day TTL), non-blocking; a take missing a line is tried again next time ──
-    if (env.MOVIES_CACHE && forYou && skipIf && experience) {
+    if (env.MOVIES_CACHE && sure && forYou && skipIf && experience) {
       const write = env.MOVIES_CACHE.put(cacheKey, JSON.stringify(payload), {
         expirationTtl: 60 * 60 * 24 * 30,
       }).catch(() => {});
@@ -3480,23 +3605,38 @@ function pitchJson(cors) {
     });
 }
 
-// POST /api/pitch — create a new pitch, return { id }
+// POST /api/pitch { movieId, title, poster, type? } — create a new pitch, return { id }. The page is public, so its
+// title and year are TMDB's (the title in the language it was sent in), and its picture comes from TMDB too.
+const PITCH_POSTER = /^https:\/\/image\.tmdb\.org\/t\/p\/\w+\/[\w-]+\.(jpg|jpeg|png|webp)$/i;
 async function handlePitchCreate(request, env, cors) {
   const json = pitchJson(cors);
   if (!env.DB) return json({ error: 'DB unavailable' }, 503);
 
-  let movieId, title, year, poster;
+  let movieId, title, year, poster, type;
   try {
     const body = await request.json();
     movieId = Number(body.movieId);
     title   = (body.title || '').toString().trim().slice(0, 200);
-    year    = (body.year || '').toString().trim().slice(0, 8);
     poster  = (body.poster || '').toString().trim().slice(0, 300);
+    type    = ['movie', 'tv'].find(t => t === body.type);      // pages that don't say: _titleById tells by the title
   } catch {
     return json({ error: 'Invalid JSON body' }, 400);
   }
 
-  if (!Number.isInteger(movieId) || !title) return json({ error: 'Missing movieId or title' }, 400);
+  if (!Number.isInteger(movieId) || movieId < 1 || !title) return json({ error: 'Missing movieId or title' }, 400);
+
+  const over = await tooMany('pitch', request, env, cors);
+  if (over) return over;
+  try {
+    const known = await _titleById({ type, id: movieId, title }, env);
+    if (!known) return json({ error: 'No such title' }, 404);
+    ({ year } = known);
+    title = known.name.slice(0, 200);
+    if (!PITCH_POSTER.test(poster)) poster = known.poster && `https://image.tmdb.org/t/p/w500${known.poster}`;
+  } catch (e) {
+    console.error('[pitch create] TMDB:', e.message);
+    return json({ error: 'Create failed' }, 502);
+  }
 
   const now = Date.now();
   try {

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How ratings work | FindFilm.ai</title>
+<meta name="description" content="The FindFilm score is 50% IMDb, 25% Rotten Tomatoes and 25% Metacritic. A worked example, and what happens when a rating is missing.">
+<link rel="canonical" href="https://findfilm.ai/ratings/">
+<meta name="theme-color" content="#09090B">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FindFilm.ai">
+<meta property="og:title" content="How ratings work | FindFilm.ai">
+<meta property="og:description" content="The FindFilm score is 50% IMDb, 25% Rotten Tomatoes and 25% Metacritic. A worked example, and what happens when a rating is missing.">
+<meta property="og:url" content="https://findfilm.ai/ratings/">
+<meta property="og:image" content="https://findfilm.ai/assets/og-image.jpg">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/noto-serif-display-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/ff-ui.css?v=1f47cba9">
+<link rel="stylesheet" href="/assets/pages.css?v=4eee842b">
+<link rel="stylesheet" href="/assets/foot.css?v=79aead0c">
+<!-- Puts the page into the site's other languages: assets/pages-i18n-<language>.js has the text -->
+<script src="/assets/pages.js?v=2c0fdd70"></script>
+</head>
+<body class="pg">
+<a class="fx-btn pg-skip" href="#main" data-i18n="page.skip">Skip to the text</a>
+<header class="pg-head">
+  <a class="pg-home" href="/" aria-label="FindFilm.ai, home" data-i18n-aria="page.home"><svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M7 6v24M7 6h17M7 17h12" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path class="pg-play" d="M19 20.5 30 25.5 19 30.5Z"/></svg><span>FindFilm<i>.ai</i></span></a>
+  <a class="fx-btn" href="/"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.9-4.9"/></svg><span data-i18n="page.find">Find a film</span></a>
+</header>
+<main class="pg-main" id="main">
+  <h1 class="fx-d" data-i18n="rate.title">How ratings work</h1>
+  <p class="pg-lead" data-i18n="rate.lead">The FindFilm score is one number out of 10, made from three ratings. IMDb counts for half of it. Rotten Tomatoes and Metacritic count for a quarter each.</p>
+  <section class="pg-s">
+    <h2 class="fx-d" data-i18n="rate.ex">A worked example</h2>
+    <div class="pg-t">
+      <p data-i18n="rate.ex1">In December 2026, Interstellar had 8.7 on IMDb, 73% on Rotten Tomatoes and 74 on Metacritic. That gives it a FindFilm score of 8.0.</p>
+      <div class="fx-score">
+        <div><span class="fx-score-big fx-top" data-n="8.0">8.0</span><span class="fx-score-lbl" data-i18n="rate.name">FindFilm score</span></div>
+        <div>
+          <div class="fx-bar fx-bar--half" style="--v:87%"><span>IMDb</span><i></i><span class="fx-n" data-n="8.7">8.7</span></div>
+          <div class="fx-bar" style="--v:73%"><span>Rotten Tomatoes</span><i></i><span class="fx-n" data-n="73%">73%</span></div>
+          <div class="fx-bar" style="--v:74%"><span>Metacritic</span><i></i><span class="fx-n" data-n="74">74</span></div>
+        </div>
+      </div>
+      <p data-i18n="rate.ex2">You’ll see the same bars on a film’s page. A bar’s length is the rating. Its thickness is how much that rating counts.</p>
+      <table class="pg-table pg-num">
+        <thead><tr><td></td><th scope="col" data-i18n="rate.th10">Out of 10</th><th scope="col" data-i18n="rate.thShare">Counts for</th><th scope="col" data-i18n="rate.thAdds">Adds</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">IMDb</th><td data-n="8.7">8.7</td><td data-n="50%">50%</td><td data-n="4.350">4.350</td></tr>
+          <tr><th scope="row">Rotten Tomatoes</th><td data-n="7.3">7.3</td><td data-n="25%">25%</td><td data-n="1.825">1.825</td></tr>
+          <tr><th scope="row">Metacritic</th><td data-n="7.4">7.4</td><td data-n="25%">25%</td><td data-n="1.850">1.850</td></tr>
+        </tbody>
+        <tfoot><tr><th scope="row" colspan="3" data-i18n="rate.total">Total, rounded to 8.0</th><td data-n="8.025">8.025</td></tr></tfoot>
+      </table>
+      <p data-i18n="rate.ex3">Rotten Tomatoes gives the share of critics who liked a film, not how much they liked it. Reading 73% as 7.3 is a simplification.</p>
+      <p data-i18n="rate.amber">Scores of 8.0 and above are shown in amber.</p>
+    </div>
+  </section>
+  <section class="pg-s">
+    <h2 class="fx-d" data-i18n="rate.miss">When a rating is missing</h2>
+    <div class="pg-t">
+      <p data-i18n="rate.miss1">New and lesser-known films often lack one or two of the three. We leave out what’s missing, and the rest keep their proportions. The film’s page says what its score is made of.</p>
+      <table class="pg-table">
+        <thead><tr><th scope="col" data-i18n="rate.thHas">The film has</th><th scope="col" data-i18n="rate.thSplit">How the score is split</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" data-i18n="rate.m1">IMDb and Rotten Tomatoes</th><td data-i18n="rate.s1">67% and 33%</td></tr>
+          <tr><th scope="row" data-i18n="rate.m2">IMDb and Metacritic</th><td data-i18n="rate.s1">67% and 33%</td></tr>
+          <tr><th scope="row" data-i18n="rate.m3">Rotten Tomatoes and Metacritic</th><td data-i18n="rate.s3">50% each</td></tr>
+          <tr><th scope="row" data-i18n="rate.m4">Only one of the three</th><td data-i18n="rate.s4">That rating is the whole score</td></tr>
+          <tr><th scope="row" data-i18n="rate.m5">None of the three</th><td data-i18n="rate.s5">No FindFilm score. You see TMDB’s audience score instead</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="pg-s">
+    <h2 class="fx-d" data-i18n="rate.grid">The stars in the Cinematic grid</h2>
+    <div class="pg-t">
+      <p data-i18n="rate.grid1">The number on a poster in the Cinematic layout isn’t the FindFilm score. It’s TMDB’s audience score: the average vote of people on themoviedb.org, shown once a film has at least five votes.</p>
+      <p data-i18n="rate.grid2">The three ratings behind our score come from a service that answers about 1,000 requests a day for the whole site, too few for every poster in every list. So we ask for them when you open a film, and there the FindFilm score takes the star’s place.</p>
+      <p data-i18n="rate.grid3">In the Classic layout, a poster shows the TMDB score until we have the other ratings for that film. In the main list it’s marked TMDB.</p>
+    </div>
+  </section>
+  <section class="pg-s">
+    <h2 class="fx-d" data-i18n="rate.when">When the numbers change</h2>
+    <div class="pg-t">
+      <p data-i18n="rate.when1">We ask for a film’s ratings when you open it, and your browser keeps the answer for up to an hour. In the Classic layout, the new releases on the home page are updated every night, just after midnight UTC.</p>
+      <p data-i18n="rate.when2">The ratings reach us through OMDb, so the number here can lag behind the one on IMDb’s own page, most of all in a film’s first weeks.</p>
+    </div>
+  </section>
+  <section class="pg-s">
+    <h2 class="fx-d" data-i18n="rate.not">What never changes a score</h2>
+    <div class="pg-t">
+      <p data-i18n="rate.not1">Your own ratings are shown separately and are never mixed in. Neither is money: the score is worked out from the three ratings above and nothing else. See <a data-slot="affiliates" href="/affiliates/" data-i18n="foot.affiliates">Affiliate disclosure</a> for what our affiliate links do change.</p>
+    </div>
+  </section>
+</main>
+<!-- Site footer: the same in / , /cinematic/, the trust pages and /pitch/. Styles: /assets/foot.css.
+     Text: foot.* (i18n*.js in the two layouts, pages-i18n-*.js on the trust pages). noskim keeps Skimlinks off it. -->
+<footer class="fx-foot noskim">
+  <div class="fx-foot-in">
+    <div class="fx-foot-brand">
+      <p class="fx-foot-name"><svg width="26" height="26" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M7 6v24M7 6h17M7 17h12" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path class="fx-foot-play" d="M19 20.5 30 25.5 19 30.5Z"/></svg><span dir="ltr">FindFilm.ai</span></p>
+      <p class="fx-foot-line"><span data-i18n="foot.line">Describe a film and we’ll find it, with its ratings and where to stream it.</span></p>
+    </div>
+    <nav class="fx-foot-nav" aria-label="About this site" data-i18n-aria="foot.nav">
+      <a href="/about/"><span data-i18n="foot.about">About</span></a>
+      <a href="/ratings/" aria-current="page"><span data-i18n="foot.ratings">How ratings work</span></a>
+      <a href="/affiliates/"><span data-i18n="foot.affiliates">Affiliate disclosure</span></a>
+      <a href="/privacy/"><span data-i18n="foot.privacy">Privacy</span></a>
+      <a href="/contact/"><span data-i18n="foot.contact">Contact</span></a>
+    </nav>
+    <div class="fx-foot-social">
+      <a class="fx-icbtn" href="https://www.tiktok.com/@findfilmai" target="_blank" rel="noopener" aria-label="FindFilm.ai on TikTok" data-i18n-aria="foot.tiktok"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></a>
+      <a class="fx-icbtn" href="https://www.youtube.com/@FindfilmAI/shorts" target="_blank" rel="noopener" aria-label="FindFilm.ai on YouTube" data-i18n-aria="foot.youtube"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M21.6 7.2a2.5 2.5 0 0 0-1.76-1.77C18.25 5 12 5 12 5s-6.25 0-7.84.43A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.76 1.77C5.75 19 12 19 12 19s6.25 0 7.84-.43a2.5 2.5 0 0 0 1.76-1.77A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15V9l5.2 3Z"/></svg></a>
+    </div>
+    <div class="fx-foot-credits">
+      <p class="fx-foot-tmdb"><a href="https://www.themoviedb.org/" target="_blank" rel="noopener"><img src="/assets/tmdb.svg" alt="TMDB" width="92" height="12" loading="lazy" decoding="async"></a><span data-i18n="foot.tmdb">This product uses the TMDB API but is not endorsed or certified by TMDB.</span></p>
+      <p><a href="https://www.justwatch.com/" target="_blank" rel="noopener"><span data-i18n="foot.justwatch">Streaming data by JustWatch</span></a><a href="https://www.omdbapi.com/" target="_blank" rel="noopener"><span data-i18n="foot.omdb">IMDb, Rotten Tomatoes and Metacritic ratings from OMDb</span></a></p>
+      <p><span data-i18n="foot.amazon">As an Amazon Associate, FindFilm.ai earns from qualifying purchases.</span> <span data-i18n="foot.vpn">FindFilm.ai is an official NordVPN affiliate partner, and we may earn a commission if you subscribe through our links.</span></p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

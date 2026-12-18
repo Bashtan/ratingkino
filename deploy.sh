@@ -53,6 +53,10 @@ PUBLIC=(
   pitch
   privacy
   tv
+  about
+  ratings
+  affiliates
+  contact
   cinematic      # the Cinematic layout (/cinematic/), chosen by the router in index.html
 )
 
@@ -104,7 +108,7 @@ fi
 
 # Catches a secret pasted into an otherwise-public file, which the filename
 # check above cannot see. These are the exact names that leaked before.
-if secrets=$(grep -rlE '(TMDB_KEY|OMDB_KEY|SPOTIFY_CLIENT_SECRET|SPOTIFY_CLIENT_ID)[[:space:]]*=' "$DIST" 2>/dev/null); then
+if secrets=$(grep -rlE '(TMDB_KEY|OMDB_KEY|SPOTIFY_CLIENT_SECRET|SPOTIFY_CLIENT_ID|RESEND_API_KEY|MAIL_SECRET|MAIL_POSTAL|SYNC_KEY)[[:space:]]*=' "$DIST" 2>/dev/null); then
   echo 'deploy: refusing — secret assignment found in staged files:' >&2
   printf '  %s\n' $secrets >&2
   exit 1
