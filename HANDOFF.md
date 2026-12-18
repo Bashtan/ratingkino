@@ -2,7 +2,41 @@
 
 ---
 
-## ⚡ Most Recent Session (2026-12-17) — Photo Search Works Again
+## ⚡ Most Recent Session (2026-12-18) — The Redesign of Both Layouts (committed, not deployed)
+
+On branch **`redesign`** (pushed to origin), merged with `main` up to `cc39b05`. **Not on `main` and not deployed.** It waits for the owner's go, which waits on Cloudflare Email Routing for support@findfilm.ai (no MX record yet). Until then `main` stays deployable for hotfixes: fix on `main`, deploy, then `git merge main` into `redesign`. To ship: `git checkout main && git merge --ff-only redesign && git push origin main`, then the deploy order below.
+
+**Deploy order matters:**
+1. D1 migration `migrations/users/0004_mail.sql`: preview first, then production.
+2. Pages: `./deploy.sh --branch main`.
+3. Worker: `npx wrangler deploy --config sync-worker.toml --env=""` (must list 12 schedules). This also fixes the nightly trailer reactions, which are failing live (0 made, 40 failed).
+4. Worker secret `SYNC_KEY`, set by the owner: `openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put SYNC_KEY --name ratingkino-sync`. Without it `/sync-now` answers 404 to everyone; the schedules don't need it.
+5. Email Routing for support@findfilm.ai and hello@findfilm.ai.
+
+Without 0004, `DELETE /api/me` fails ("no such table: mail_subs"). If the site goes before the worker, the AI limits' rows in `rate_limits` pile up until the worker's `sweepMail()` runs. Mail stays off until `RESEND_API_KEY` and `MAIL_SECRET` are set (plus `MAIL_POSTAL` for the digest) and the domain is verified. Every step, with the exact commands: **`docs/mail-switch-on.md`** (not published).
+
+| Commit | Feature |
+|--------|---------|
+| `71d46a2` | **One design for Classic and Cinematic.** `assets/ff-ui.css` (tokens `--ff-*`, `.fx-btn`, `.fx-icbtn`, `.fx-chip`, `.fx-field`, `.fx-d`, `.fx-n`, `.fx-vh`); self-hosted fonts in `assets/fonts/`; grain `assets/grain.png`. Classic is left-aligned and info-first, Cinematic centred and image-first. Classic film details open in the right-hand drawer (bottom sheet on phones). Trust footer `assets/foot.css` + pages `about/`, `ratings/`, `privacy/`, `affiliates/`, `contact/`. |
+| `71d46a2` | **Shared modules.** `FFLayers`/`FFLazy` (`assets/layers.js`, Esc and Back close the top layer), `FFHero` (`hero.js`, pause button `.fxh-hold`, `ff_hero_paused`), `FFTonight` (`tonight.js`, `FOCUS` table for phone crops from `tools/vibe/tonight-focus.mjs`, `BY_HAND` entries), `FFDial`, `FFScore` (`score.js`, `explained()`), `FFRoulette` (replaces Random), `FFShareCard`, `FFMail`, `FFInputs`, `FFBot`, `FFWatchlist`, `FFClosest`, `FFTitles` (`localize`, `odd`, `needs`, `info`), `FFStore`. |
+| `71d46a2` | **Per-language files.** `assets/i18n.js` = English + loader `window.FFI18n = { has, load, until, handOver }`; `assets/i18n-{es,fr,zh,ar,uk,de,sv,no}.js`; `FF_LANG_FILES` in both heads; the saved language's file is written before the stylesheets; `data-i18n-first`; a first visit waits ≤2.5 s for the geo-lang file. `FFI18n.load()` gives up after 8 s. `FFI18n.until(lang)` reads Retry-After from any 429 (fetch is observed once in i18n.js) and both `t()`s then say `acct.tooManyToday` with the time. `assets/pages-i18n-<lang>.js` for the text pages. 156 unused keys moved to `tools/i18n-unused.json` (not published). |
+| `71d46a2` | **Speed.** Skeletons in the markup (Tonight's Three, shelves, Cinematic tiles): CLS 0.000–0.012 (live 0.2–0.45). Nine shared scripts preloaded in the head and run just before the page script. `sw.js` `ff-v4`: `pageKey`, `keptPage`, `keepOne` (deletes the same path with another `?v=`), film addresses kept as '/'. |
+| `71d46a2` | **Limits and guards (server).** `functions/_lib/limit.js` `tooMany(kind, …)`: ai/typed 60 per 10 min and 400 a day, small models 120/1,200, `/api/pitch` 20 a day, per connection (IPv4, or IPv6 /64), key = HMAC of the connection with a secret derived from `TMDB_KEY`. The day is checked first and counted last. 429 `{"error":"limit"}` + Retry-After; D1 down or slow → requests pass; nothing counted on localhost. `foreign()` → 403 for a POST from another site's page. `functions/_lib/music.js` (Spotify/YouTube only, redirects checked, 2 MB / 8 s / 5 hops). `functions/_lib/fit.js` (AI take on `@cf/deepseek-ai/deepseek-v4.1-flash-1214`, backup Llama 3.3 70B, cache `fit:v5`). `functions/_lib/titles.js` (`GET /api/titles`). `/sync-now` needs header `X-Sync-Key` (worker secret `SYNC_KEY`). |
+| `71d46a2` | **Mail, switched off.** `functions/_lib/mail.js`, `mail-text.js`, `functions/api/mail/`, `assets/mail.*`. Notify Me (alerts) and the Friday Digest. Vars `MAIL_ALERTS="off"`, `MAIL_DIGEST="off"`, `MAIL_FROM`; secrets `RESEND_API_KEY`, `MAIL_SECRET`, `MAIL_POSTAL` (digest only), on both the Pages project and `ratingkino-sync`. Site cap 60 confirmations/day, 12 per 10 min and 20 a day per connection, 3 a day per mailbox. `sweepMail()` deletes old `rate_limits` rows on its own, before the mail batch. |
+| `71d46a2` | **Search.** `/api/is-title` → `{title, tv}`; `/api/title-search` adds `other`; `/api/search` folds titles and sorts by votes; non-English pages also ask TMDB in en-US (`_englishTitles`, `_rowIn`, `_readable`). Cache keys `tsr:v2`, `vbs:v7`, `ais:v3`, `reddit:reviews:v2:<type>:<id>`. Typo repair and the nightly trailer reactions ask for JSON in words (Llama 3.3 70B returns empty lists in json_schema mode for those prompts). |
+| `71d46a2` | **The owner's calls of 2026-12-18.** (1) A title search skips country and minimum rating **remembered from an earlier visit**: `_appliedFilters(loose)` is what `fetchPage`, `_searchFiltersOn`, `_loosenFilters` and `updateFilterCount` read. Filters changed on this visit (`_filtersTouched`) still apply to title searches; browsing still uses the remembered ones; the badge counts only what shapes the grid. (2) **⌘K (Ctrl+K off Apple) is the only search shortcut**, no `/` (WCAG 2.1.4): Classic `_onApple`, Cinematic `isApple`; non-Latin layouts match on `e.code === 'KeyK'`; `aria-keyshortcuts` on the fields; Classic still answers while its own `searchSuggestions` list is open. (3) **Classic phones show "Watch FindFilm on" once**, the band before the footer: `#ffsFeed` and the `.ffs` strip CSS are gone (`assets/ff-bot-sm.webp` is now unused). |
+
+**Classic names worth grepping:** `announce`, `#srStatus`, `a.skip` → `#results`, `div#films.page-col`, `_sessionTab`, `_titleWords`, `_clearWords`, `_searchPage`, `_searchTitles`, `_appliedFilters`, `_fromCountry`, `_searchFiltersOn`, `_namesWhat` (asked in "By title" mode too), `_aiAsking` (the empty grid's recovery waits for the AI panel's same question), `_orderGrid`, `_gridCols`, `_evenRows`, `_anyShelf`, `_aiTitle`, `_aiFilm`, `_filmById`, `_errWords`, `_wlRow`, `_wlToggle`, `_wlRestore`, `_wlRetry`, `_wlName` (bookmark names stay fixed, `aria-pressed` carries the state), `retryLastFetch` (focus back to the button or `#results`), `closeMobSearch` (focus to `#searchGo`), `initIOSPrompt`/`_iosAfterFilm` (the iPhone Home Screen sheet waits for a closed film or a second visit), `cutLatin`. **Cinematic:** `relabelQV`, `showState` (focus after Try again), `#resultsTitle[tabindex=-1]`, `#kbdHint`. **tonight.js:** `markEnglish`.
+
+**Tests:** `tools/{account-sync,account,arcs,guard,i18n,mail,move,og,search,store,sync,titles}-test.mjs` (all pass), `node tools/hash-assets.mjs --check` (any other argument exits 2). Browser checks (headless Chrome, not committed): 90 pages (2 layouts × 9 languages × 5 sizes) with 0 findings; the scripted journeys of both layouts pass (one Cinematic check can fail when the local KV holds a 6-hour vibe answer without Groundhog Day: AI variance, not code). Not tested in Safari, Firefox or on a real iPhone.
+
+**Owner decisions (2026-12-17/18):** Ukrainian uses "ти". The postal address comes only from the `MAIL_POSTAL` secret, never the repo. The AI take stays on DeepSeek V4.1 Flash (~$0.0004 a note, named on About). Watchmode's used-up quota: accept the gaps for now. The 60-per-10-minutes AI limit stays per connection; watch real 429s after launch before changing it.
+
+**Post-launch cleanup (owner: don't delay launch for these):** AI reasons, tags and Taste DNA still in English; `pitch/` and `tv/` English-only; ~1.4 MB of unused images still published (now including `ff-bot-sm.webp`); 5 unused i18n keys; the Arabic dual-form button name; Cinematic's first paint 36–70 ms behind live with a saved language; maybe cache vibe answers only when they look right; Amazon/Hulu links US-only; translated Amazon/NordVPN/TMDB notices; Cloudflare rate rules, Turnstile and the Resend plan before mail goes on; the privacy page's "30 days in backups" claim and Axiom logging.
+
+---
+
+## Session (2026-12-17) — Photo Search Works Again
 
 All commits on `main`, live on https://findfilm.ai (Pages production `d92f2d30` from `c183d2d`, `/build.json` = `20261217T153049Z-c183d2d`).
 
@@ -10,7 +44,7 @@ All commits on `main`, live on https://findfilm.ai (Pages production `d92f2d30` 
 |--------|---------|
 | `c183d2d` | **Photo search works again** (`handleVibeCheck` in `functions/api/[[path]].js`). Cloudflare retired `@cf/llava-hf/llava-1.5-7b-hf`, so every photo sent to `/api/vibe-check` came back as a 502 on production. Now `@cf/moondream/moondream3.1-9B-A2B` with `task: 'query'`, the photo as a base64 data URI, `reasoning: false`. Two things its docs don't say: it streams unless `stream: false` is sent, and the binding wraps the answer (`vResp.result.answer`). `vibeSource` (the "The AI saw" line) is now the first clause, cut between words. Confirmed on production before (502) and after: three stills, each 200 with six fitting films in 9–11 s; a Spotify link still works. |
 
-**In progress, not on `main`:** the full redesign of both layouts lives uncommitted in the worktree `.claude/worktrees/redesign` (branch `redesign`). It contains this same photo fix. Nothing of it is deployed.
+The redesign (the session above, branch `redesign`) carries this same photo fix.
 
 ---
 
@@ -3257,10 +3291,25 @@ ratingkino/
 │                           Never run `wrangler pages deploy .` — see the 🔴 section.
 ├── dist/                 ← generated by deploy.sh, gitignored. Never edit or commit.
 ├── .githooks/pre-commit  ← blocks secret filenames + values from entering git
-├── index.html            ← entire site: CSS + JS + HTML (~13 800 lines; UI strings are in assets/i18n.js)
-├── assets/i18n.js        ← shared by index.html + cinematic/index.html: window.FF_I18N, the
-│                           UI strings of all 9 languages (Classic's keys + Cinematic's 'cin.*').
+├── index.html            ← Classic: CSS + JS + HTML (~9 300 lines since the 2026-12-18 redesign; UI strings in assets/i18n*.js)
+├── assets/i18n.js        ← shared by index.html + cinematic/index.html: window.FF_I18N with English
+│                           (Classic's keys + Cinematic's 'cin.*') and the loader window.FFI18n.
 │                           Loaded synchronously in <head> as ?v=<hash>.
+├── assets/i18n-<lang>.js ← es, fr, zh, ar, uk, de, sv, no: one file per language, fetched only
+│                           when used (FF_LANG_FILES in both heads). Tests: tools/i18n-test.mjs
+├── assets/ff-ui.css      ← shared design tokens (--ff-*) and components (.fx-btn, .fx-chip, .fx-field…)
+├── assets/fonts/         ← self-hosted Noto Serif Display, Golos Text, Martian Mono (woff2 + OFL)
+├── assets/layers.js      ← FFLayers (Esc / Back close the top layer, focus, scroll lock) + FFLazy
+├── assets/hero.js / .css ← FFHero: the hero stills, the pause button (sessionStorage ff_hero_paused)
+├── assets/inputs.js / .css ← FFInputs: voice, photo and song search, shared by both layouts
+├── assets/roulette.js / .css ← FFRoulette, "Pick 1 for me" (replaces Random)
+├── assets/share-card.js / .css ← FFShareCard: the Share Card sheet (cards from /og/)
+├── assets/mail.js / .css ← FFMail: Notify Me and the Friday Digest forms (shown only when switched on)
+├── assets/titles.js      ← FFTitles: film titles in the page's language (/api/titles)
+├── assets/foot.css       ← the trust footer of both layouts
+├── assets/pages.js / .css + pages-i18n-<lang>.js ← the text pages below
+├── about/ ratings/ privacy/ affiliates/ contact/ ← the trust footer's pages; all in PUBLIC
+├── docs/mail-switch-on.md ← the owner's steps to switch email on (not published)
 ├── assets/layout-switch.css / .js ← shared by index.html + cinematic/index.html: the
 │                           logo + Classic | Cinematic toggle (.ffl), page scrollbar,
 │                           header centring, switch handler. Linked as ?v=<hash>.
@@ -3278,11 +3327,11 @@ ratingkino/
 ├── assets/tonight.js / .css ← shared by index.html + cinematic/index.html: FFTonight, the three picks. ?v=<hash>.
 ├── assets/closest.js     ← shared by index.html + cinematic/index.html: FFClosest, the closest
 │                           films when a search finds nothing (/api/vibe-search). ?v=<hash>.
-├── assets/social.css / .js ← shared by index.html + cinematic/index.html: TikTok +
-│                           YouTube Shorts strip (.ffs), corner mascot (#ffm), footer
-│                           band (.ffs-band), GA social_click. ?v=<hash>.
+├── assets/social.css / .js ← shared by index.html + cinematic/index.html: corner mascot
+│                           (#ffm), footer band "Watch FindFilm on" (.ffs-band), the mascot's
+│                           moods (.ffb). The phone strip (#ffsFeed, .ffs) went 2026-12-18. ?v=<hash>.
 ├── assets/ff-bot.png     ← mascot source (transparent, 624×750). Pages load the WebPs:
-│                           ff-bot.webp (186×320) and ff-bot-sm.webp (70×120).
+│                           ff-bot.webp (186×320). ff-bot-sm.webp (70×120) is unused since 2026-12-18.
 ├── assets/ff-bot-moods.webp ← the mascot's AI moods (window.FFBot): 4 × 256×320 frames,
 │                           think · idea · success · confused. Built by tools/mascot/cut.sh.
 ├── assets/ff-bot-reactions.webp ← the trailer bot's own poses (FFBot.watch): 4 × 256×320,
@@ -3317,13 +3366,20 @@ ratingkino/
 │   ├── _lib/tonight.js   ← Tonight's Three: the picking rules (no route); also tested by tools/vibe/tonight-bench.mjs
 │   ├── _lib/account.js   ← sign-in, sessions, deletion (no route); tests: tools/account-test.mjs
 │   ├── _lib/sync.js      ← merging saved data, newest change wins (no route); tests: tools/sync-test.mjs
+│   ├── _lib/limit.js     ← tooMany(): per-connection AI limits in D1 rate_limits; tests: tools/guard-test.mjs
+│   ├── _lib/mail.js, mail-text.js ← Notify Me + Friday Digest via Resend (off by default); tests: tools/mail-test.mjs
+│   ├── _lib/music.js     ← song links (Spotify/YouTube only) for the song search
+│   ├── _lib/fit.js       ← "FindFilm AI's take" (DeepSeek V4.1 Flash, backup Llama 3.3 70B)
+│   ├── _lib/titles.js    ← GET /api/titles: titles in the page's language; tests: tools/titles-test.mjs
+│   ├── api/mail/[[path]].js ← /api/mail/*: config, sign up, confirm, unsubscribe
 │   ├── api/auth/[[path]].js, api/me/[[path]].js ← account routes, separate so they carry no CORS
 │   ├── index.js          ← Pages Function for "/" only: link-preview tags for /?movie= · /?TVShows=
 │   ├── og/[[path]].js    ← /og/v1/<movie|tv>/<id>.jpg: the 1200×630 preview card (satori → resvg → mozjpeg)
 │   └── api/[[path]].js   ← Cloudflare Pages Function (API proxy + KV reader + AI)
 ├── package.json          ← npm deps of the Functions only (exact versions); deploy.sh runs npm ci.
 │                           node_modules/ is gitignored and never published.
-├── assets/og/            ← the preview card's fonts (Montserrat 700/900, Inter 500/600) + OFL.txt
+├── assets/og/            ← the preview and Share Card fonts (display-500, text-400/600, num-500) + OFL.txt
+├── migrations/users/     ← D1 findfilm-users migrations; 0004_mail.sql (mail_subs, rate_limits) must run before the redesign's deploy
 ├── sync-worker.js        ← Cloudflare Worker — nightly data sync (deployed separately)
 ├── sync-worker.toml      ← wrangler config for sync Worker
 ├── wrangler.toml         ← wrangler config for Pages (KV + D1 + AI; [env.preview] = preview KV/D1)
@@ -3586,7 +3642,7 @@ html.ffr-on .ffb-r  { background-image: url("/assets/ff-bot-reactions.webp?v=…
 - Geo-IP auto-detection via `/api/geo-lang` on first load
 - Language stored in `localStorage['rk_lang']` — **shared by Classic and Cinematic**
 - All static strings use `data-i18n="key"` attributes; dynamic strings call `t('key')`
-- **Dictionaries live in `assets/i18n.js`** (`window.FF_I18N`, loaded synchronously in both `<head>`s, `?v=<hash>`); Classic aliases it as `TRANSLATIONS`. Cinematic's strings are the `cin.*` keys at the end of each language; counted phrases are `cin.n.<thing>.<CLDR category>`
+- **Dictionaries:** English in `assets/i18n.js` (`window.FF_I18N`, loaded synchronously in both `<head>`s, `?v=<hash>`); every other language in its own `assets/i18n-<lang>.js` since 2026-12-18, loaded by `window.FFI18n.load(lang)` (the saved language's file is written into the head before the stylesheets). Classic aliases `FF_I18N` as `TRANSLATIONS`. The text pages use `assets/pages-i18n-<lang>.js`. Cinematic's strings are the `cin.*` keys at the end of each language; counted phrases are `cin.n.<thing>.<CLDR category>`
 - Cinematic has its own engine (`t`, `tn`, `setLang`, `switchLang`, `relabel`, `translateStatic`; `[data-i18n]` + `[data-i18n-aria]`) and a globe menu `#langMenu`; RTL via logical properties + a few `[dir="rtl"]` rules (see the 2026-10-27c session)
 - Arabic sets `document.documentElement.dir = 'rtl'`; `[dir="rtl"]` CSS handles layout flip
   - Absolutely-positioned popovers anchored to a physical side need their own `[dir="rtl"]` flip: `.lang-menu`, `.sw-mode-menu`, `.voice-lang-menu` (2026-10-27). In RTL only overflow past the left edge scrolls.
@@ -3656,7 +3712,10 @@ Taste profile stored in `localStorage['rk_taste_v1']`: `{ genres: {}, directors:
 | `ff_flag_auth`, `ff_acct_nudged`, `ff_store_meta` | `ff_flag_auth`: sign-in UI on for this browser before it's public (`?auth=1`). `ff_acct_nudged`: the 5th-film note was shown. `ff_store_meta`: `signedIn`, `owner`, `cursor`, `tasteSent`. |
 | `ff_store_watchlist`, `ff_store_reviews`, `ff_store_prefs` | The guest's data with dates and tombstones (`assets/store.js`). `rk_watchlist_v2` and `rk_rev_<id>` are still written, for rollback. |
 | `ff_fresh_reload` (**sessionStorage**) | The `/build.json` build `assets/fresh.js` last reloaded the page for — it never reloads twice for the same build |
-| `rk_ios_pwa_dismissed` | Timestamp of last iOS PWA bottom-sheet dismiss (15-day cooldown) |
+| `rk_ios_pwa_dismissed` | Timestamp of last iOS PWA bottom-sheet dismiss (15-day cooldown). Since 2026-12-18 the sheet waits for a closed film or a second visit (`initIOSPrompt`). |
+| `ff_roul_services` | "Pick 1 for me": the streaming services the visitor chose (`assets/roulette.js`) |
+| `ff_notify` | The films this browser asked to be told about (`assets/mail.js`, at most 300); only the button's wording depends on it |
+| `ff_hero_paused`, `ff_mail`, `ff_ctype`, `ff_layout_vt` (**sessionStorage**) | The hero stills paused; the mail switches as `/api/mail/config` gave them; Cinematic's Movies/TV tab; a layout switch's view transition |
 | `rk_install_banner_dismissed` | Timestamp of last mobile install banner dismiss (7-day cooldown) |
 
 Session storage: `ff_session` (query/genre/country/rating/sort), `rk_tr_{movieId}_{lang}` (translated descriptions).
@@ -3665,17 +3724,17 @@ Session storage: `ff_session` (query/genre/country/rating/sort), `rk_tr_{movieId
 
 ## CSS Color Palette
 
+Since 2026-12-18 both layouts take their colours from `assets/ff-ui.css`. The purple palette below it is history; only the mascot's artwork keeps its violet.
+
 ```css
---purple:      #7C3AED   /* primary brand, active states */
---purple-mid:  #5B21B6
---purple-dark: #2D0052
---orange:      #F97316   /* CTA, secondary accent */
---yellow:      #FBBF24   /* gradient end */
---bg:          #0D0020   /* page background */
---imdb:        #F5C518
---rt:          #FA320A
---mc:          #FFCC34
+--ff-canvas: #09090B;  --ff-card: #121215;  --ff-raised: #1A1A1F;
+--ff-line: rgba(255,255,255,.08);  --ff-line-2: rgba(255,255,255,.18) /* hover */;  --ff-line-3: rgba(255,255,255,.36) /* text fields */
+--ff-ink: #F4F4F0;  --ff-ink-2: #ABA69C;  --ff-ink-3: #8F8A81
+--ff-lamp: #F0A93B  /* the one accent: main button, active state, top ratings */;  --ff-on-lamp: #1B1204
+--ff-ok: #8CC6A0;  --ff-bad: #F2806F
 ```
+
+Before 2026-12-18: `--purple #7C3AED`, `--orange #F97316`, `--bg #0D0020`; `--imdb #F5C518`, `--rt #FA320A`, `--mc #FFCC34`.
 
 ---
 
@@ -3706,6 +3765,10 @@ The site is fully installable as a PWA on all platforms.
 ---
 
 ## Pending / Next Steps
+
+- [ ] **Ship the redesign** (branch `redesign`, session 2026-12-18) once the owner confirms Email Routing for support@findfilm.ai: fast-forward `main`, then migration 0004 → `./deploy.sh --branch main` → the worker → `SYNC_KEY`. Steps: `docs/mail-switch-on.md` §0.
+- [ ] **Email on** (Notify Me, Friday Digest): Resend account and domain, `RESEND_API_KEY`, `MAIL_SECRET`, `MAIL_POSTAL`, the privacy page's mail section, then the switches. `docs/mail-switch-on.md` §1–5.
+- [ ] **After launch:** watch real 429s from the AI limits (60 per 10 min per connection) before changing them; one cleanup PR for the list in the 2026-12-18 block ("Post-launch cleanup").
 
 - [x] **Hero cleanup** (`0bb42c7`, `c71c486`, `6180cf6`), live on Pages `16d8d494`. Owner to review the new `search.modePlotPh`, `search.modePlotPhShort` and `cin.heroTitle` translations.
 - [x] **Music vibe on phones:** `.ss-music` in the search panel (`7055509`, live; real-phone tap being checked by the owner).
